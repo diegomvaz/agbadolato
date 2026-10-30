@@ -14,6 +14,8 @@
     );
     selCount.textContent = selected.size;
     bulkProcess.disabled = selected.size === 0;
+    const bulkAnalyze = document.getElementById("bulk-analyze");
+    if (bulkAnalyze) bulkAnalyze.disabled = selected.size === 0;
     const boxes = [...document.querySelectorAll("#videos-table input.sel")];
     boxes.forEach((b) => (b.checked = selected.has(b.value)));
     const pageBox = document.getElementById("select-page");

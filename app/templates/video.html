@@ -31,6 +31,12 @@
         {% if has_audio and video.status != 'transcribed' %}
         <button class="btn btn-primary" hx-post="/videos/{{ video.youtube_id }}/transcribe" hx-target="#flash">Transcrever</button>
         {% endif %}
+        {% if transcript and video.status in ('transcribed', 'error') %}
+        <button class="btn btn-primary" hx-post="/videos/{{ video.youtube_id }}/analyze" hx-target="#flash">Analisar com o Claude</button>
+        {% elif video.status == 'analyzed' %}
+        <button class="btn btn-secondary" hx-post="/videos/{{ video.youtube_id }}/analyze" hx-vals='{"force": true}' hx-target="#flash"
+                hx-confirm="Analisar de novo? As sugestões ainda não revisadas deste vídeo serão substituídas (a API será cobrada).">Reanalisar</button>
+        {% endif %}
         {% if video.status == 'transcribed' %}
         <button class="btn btn-secondary" hx-post="/videos/{{ video.youtube_id }}/transcribe" hx-vals='{"force": true}' hx-target="#flash"
                 hx-confirm="Transcrever de novo? A transcrição atual será substituída.">Retranscrever</button>

@@ -1,9 +1,10 @@
-"""Worker em background: executa um job da fila por vez."""
+"""Worker em background: duas pistas (mídia e IA), cada uma executando um job da fila por vez."""
 
 import logging
 import os
 import threading
 import time
+from dataclasses import dataclass
 from logging.handlers import RotatingFileHandler
 
 from sqlalchemy import update
@@ -61,32 +62,137 @@ class ProgressReporter:
         return self._canceled
 
 
+@dataclass(frozen=True)
+class LaneSpec:
+    id: int  # também é o id da linha em WorkerHeartbeat
+    name: str
+    types: tuple[JobType, ...]
+    by_video_date: bool  # pega os jobs na ordem de publicação do vídeo
+
+
+# mídia usa a GPU (um job por vez); IA só chama a API, então roda em paralelo à mídia
+MEDIA_LANE = LaneSpec(1, "mídia", (JobType.sync, JobType.download, JobType.transcribe), by_video_date=False)
+AI_LANE = LaneSpec(2, "IA", (JobType.analyze,), by_video_date=True)
+LANES = (MEDIA_LANE, AI_LANE)
+
+
+class Lane:
+    """Uma pista do worker: executa, um por vez, os jobs dos tipos dela."""
+
+    def __init__(self, spec: LaneSpec, stop: threading.Event) -> None:
+        self.spec = spec
+        self.current_job_id: int | None = None
+        self._stop = stop
+
+    def loop(self) -> None:
+        while not self._stop.is_set():
+            try:
+                job_id = self.claim()
+                if job_id is None:
+                    self._stop.wait(POLL_INTERVAL_S)
+                    continue
+                self.execute(job_id)
+            except Exception:
+                log.exception("Erro inesperado na pista %s", self.spec.name)
+                self._stop.wait(POLL_INTERVAL_S)
+
+    def claim(self) -> int | None:
+        with new_session() as s:
+            stmt = select(Job).where(Job.status == JobStatus.queued, Job.type.in_(self.spec.types))
+            if self.spec.by_video_date:
+                # do vídeo mais antigo ao mais novo: reduz propostas duplicadas de carro novo
+                stmt = stmt.join(Video, Video.id == Job.video_id).order_by(
+                    Video.published_at.nulls_last(), Job.created_at, Job.id
+                )
+            else:
+                stmt = stmt.order_by(Job.created_at, Job.id)
+            job = s.exec(stmt).first()
+            if job is None:
+                return None
+            job.status = JobStatus.running
+            job.started_at = now()
+            job.progress = 0
+            job.error = None
+            s.add(job)
+            s.commit()
+            return job.id
+
+    def execute(self, job_id: int) -> None:
+        self.current_job_id = job_id
+        beat(self)
+        reporter = ProgressReporter(job_id)
+        with new_session() as s:
+            job = s.get(Job, job_id)
+            video = s.get(Video, job.video_id) if job.video_id else None
+            label = f"#{job.id} {job.type}" + (f" {video.youtube_id}" if video else "")
+            log.info("[%s] Iniciando job %s", self.spec.name, label)
+            try:
+                summary = jobs.run_step(s, job.type, video, job.force, reporter.report, reporter.should_cancel)
+            except JobCanceled:
+                log.info("[%s] Job %s cancelado", self.spec.name, label)
+                _finish(s, job, JobStatus.canceled, message="Cancelado pelo usuário")
+            except Exception as e:
+                log.exception("[%s] Job %s falhou", self.spec.name, label)
+                _finish(s, job, JobStatus.failed, error=jobs.friendly_error(e))
+            else:
+                log.info("[%s] Job %s concluído: %s", self.spec.name, label, summary)
+                _finish(s, job, JobStatus.done, message=summary)
+                if video is not None:
+                    jobs.enqueue_next_step(s, job, video)
+        self.current_job_id = None
+        beat(self)
+
+
+def _finish(s, job: Job, status: JobStatus, message: str | None = None, error: str | None = None) -> None:
+    s.refresh(job)
+    job.status = status
+    job.finished_at = now()
+    job.error = error
+    if message:
+        job.message = message
+    if status == JobStatus.done:
+        job.progress = 1.0
+    s.add(job)
+    s.commit()
+
+
+def beat(lane: Lane) -> None:
+    with new_session() as s:
+        hb = s.get(WorkerHeartbeat, lane.spec.id) or WorkerHeartbeat(id=lane.spec.id)
+        hb.last_seen = now()
+        hb.current_job_id = lane.current_job_id
+        hb.pid = os.getpid()
+        s.add(hb)
+        s.commit()
+
+
 class Worker:
     def __init__(self) -> None:
-        self.current_job_id: int | None = None
         self._stop = threading.Event()
+        self.lanes = [Lane(spec, self._stop) for spec in LANES]
 
     def run(self) -> None:
         setup_logging()
         init_db()
         self.recover()
+        for lane in self.lanes:
+            beat(lane)
+            threading.Thread(target=lane.loop, name=f"lane-{lane.spec.id}", daemon=True).start()
         threading.Thread(target=self._heartbeat_loop, daemon=True).start()
-        log.info("Worker iniciado (pid %s). Ctrl+C para parar.", os.getpid())
+        log.info("Worker iniciado (pid %s) com as pistas: %s. Ctrl+C para parar.",
+                 os.getpid(), ", ".join(lane.spec.name for lane in self.lanes))
         try:
             while True:
-                job_id = self.claim()
-                if job_id is None:
-                    time.sleep(POLL_INTERVAL_S)
-                    continue
-                self.execute(job_id)
+                time.sleep(1)
         except KeyboardInterrupt:
-            log.info("Worker encerrado; o job em andamento será retomado na próxima execução.")
+            log.info("Worker encerrado; os jobs em andamento serão retomados na próxima execução.")
         finally:
             self._stop.set()
             with new_session() as s:
-                if hb := s.get(WorkerHeartbeat, 1):
-                    s.delete(hb)
-                    s.commit()
+                for lane in self.lanes:
+                    if hb := s.get(WorkerHeartbeat, lane.spec.id):
+                        s.delete(hb)
+                s.commit()
 
     def recover(self) -> None:
         """Jobs que ficaram 'running' (worker fechado no meio) voltam para a fila."""
@@ -105,74 +211,13 @@ class Worker:
                 s.add(video)
             s.commit()
 
-    def claim(self) -> int | None:
-        with new_session() as s:
-            job = s.exec(
-                select(Job).where(Job.status == JobStatus.queued).order_by(Job.created_at, Job.id)
-            ).first()
-            if job is None:
-                return None
-            job.status = JobStatus.running
-            job.started_at = now()
-            job.progress = 0
-            job.error = None
-            s.add(job)
-            s.commit()
-            return job.id
-
-    def execute(self, job_id: int) -> None:
-        self.current_job_id = job_id
-        self._beat()
-        reporter = ProgressReporter(job_id)
-        with new_session() as s:
-            job = s.get(Job, job_id)
-            video = s.get(Video, job.video_id) if job.video_id else None
-            label = f"#{job.id} {job.type}" + (f" {video.youtube_id}" if video else "")
-            log.info("Iniciando job %s", label)
-            try:
-                summary = jobs.run_step(s, job.type, video, job.force, reporter.report, reporter.should_cancel)
-            except JobCanceled:
-                log.info("Job %s cancelado", label)
-                self._finish(s, job, JobStatus.canceled, message="Cancelado pelo usuário")
-            except Exception as e:
-                log.exception("Job %s falhou", label)
-                self._finish(s, job, JobStatus.failed, error=jobs.friendly_error(e))
-            else:
-                log.info("Job %s concluído: %s", label, summary)
-                self._finish(s, job, JobStatus.done, message=summary)
-                if job.type == JobType.download and video is not None:
-                    jobs.enqueue(s, JobType.transcribe, video, job.force)
-        self.current_job_id = None
-        self._beat()
-
-    @staticmethod
-    def _finish(s, job: Job, status: JobStatus, message: str | None = None, error: str | None = None) -> None:
-        s.refresh(job)
-        job.status = status
-        job.finished_at = now()
-        job.error = error
-        if message:
-            job.message = message
-        if status == JobStatus.done:
-            job.progress = 1.0
-        s.add(job)
-        s.commit()
-
-    def _beat(self) -> None:
-        with new_session() as s:
-            hb = s.get(WorkerHeartbeat, 1) or WorkerHeartbeat(id=1)
-            hb.last_seen = now()
-            hb.current_job_id = self.current_job_id
-            hb.pid = os.getpid()
-            s.add(hb)
-            s.commit()
-
     def _heartbeat_loop(self) -> None:
         while not self._stop.wait(HEARTBEAT_INTERVAL_S):
-            try:
-                self._beat()
-            except Exception:
-                log.exception("Falha ao gravar o heartbeat")
+            for lane in self.lanes:
+                try:
+                    beat(lane)
+                except Exception:
+                    log.exception("Falha ao gravar o heartbeat")
 
 
 def main() -> None:

@@ -60,12 +60,16 @@ Abra **dois terminais** na pasta do projeto:
 # terminal 1 — interface web (http://127.0.0.1:8000)
 uv run fastapi dev app/main.py --host 127.0.0.1
 
-# terminal 2 — worker que baixa e transcreve (um vídeo por vez)
+# terminal 2 — worker: pista de mídia (baixa e transcreve) e pista de IA (analisa), em paralelo
 uv run python -m app.cli worker
 ```
 
 Na interface, use **Sincronizar canal** para listar os vídeos, marque os que quer analisar e clique em
-**Processar selecionados**. Cada vídeo é baixado e transcrito em seguida. Acompanhe o andamento na tela **Fila**.
+**Processar selecionados**. Cada vídeo é baixado, transcrito e analisado pelo Claude em seguida
+(a análise automática pode ser desligada com `ANALYZE_AFTER_TRANSCRIBE=false`). Para vídeos já transcritos,
+use **Analisar selecionados**, que mostra a estimativa de custo antes. Acompanhe o andamento na tela **Fila**.
+
+As sugestões do Claude só entram no catálogo depois de aprovadas na tela **Revisão**, um vídeo por vez.
 
 ### CLI (sem a fila, para depuração)
 
@@ -73,6 +77,8 @@ Na interface, use **Sincronizar canal** para listar os vídeos, marque os que qu
 uv run python -m app.cli sync
 uv run python -m app.cli download <youtube_id> [--force]
 uv run python -m app.cli transcribe <youtube_id> [--force]
+uv run python -m app.cli analyze <youtube_id> [--force]      # chama a API do Claude
+uv run python -m app.cli apply-corrections                    # reaplica corrections.txt às transcrições
 ```
 
 Sem `--force`, um passo cujo arquivo já existe é pulado.

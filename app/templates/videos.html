@@ -59,7 +59,9 @@
 <form id="bulk" class="flex flex-wrap items-center gap-3 mb-3" hx-post="/videos/process" hx-target="#flash">
   <div id="bulk-ids"></div>
   <span class="text-sm text-stone-600"><span id="sel-count">0</span> selecionado(s)</span>
-  <button class="btn btn-primary" id="bulk-process" disabled>Processar selecionados</button>
+  <button class="btn btn-primary" id="bulk-process" disabled title="Baixar, transcrever e analisar">Processar selecionados</button>
+  <button type="button" class="btn btn-secondary" id="bulk-analyze" disabled title="Só os já transcritos; mostra a estimativa de custo antes"
+          hx-get="/videos/analyze/estimate" hx-include="#bulk" hx-target="#flash">Analisar selecionados</button>
   <button type="button" class="btn btn-secondary" id="bulk-clear">Limpar seleção</button>
 </form>
 

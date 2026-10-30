@@ -5,9 +5,23 @@ import errno
 import anthropic
 from sqlmodel import Session, select
 
-from app.models import ACTIVE_JOB_STATUSES, Job, JobStatus, JobType, Video, VideoStatus, now
+from app.config import get_settings
+from app.models import ACTIVE_JOB_STATUSES, Analysis, Job, JobStatus, JobType, Transcript, Video, VideoStatus, now
 from app.services import CancelFn, JobCanceled, ProgressFn, downloader, extractor, transcriber, youtube
 from app.services.claude import MissingApiKey
+
+# ordem do pipeline: um passo pulado (arquivo já existia) nunca faz o vídeo voltar de status
+PIPELINE_ORDER = [
+    VideoStatus.discovered,
+    VideoStatus.selected,
+    VideoStatus.downloading,
+    VideoStatus.downloaded,
+    VideoStatus.transcribing,
+    VideoStatus.transcribed,
+    VideoStatus.analyzing,
+    VideoStatus.analyzed,
+    VideoStatus.reviewed,
+]
 
 # status do vídeo antes de cada passo; usado ao cancelar ou recuperar um job interrompido
 STATUS_BEFORE = {
@@ -55,11 +69,57 @@ def enqueue(session: Session, job_type: JobType, video: Video | None = None, for
 
 
 def process_videos(session: Session, youtube_ids: list[str], force: bool = False) -> int:
-    """'Processar': marca como selecionado e enfileira o download (a transcrição vem em seguida)."""
+    """'Processar': marca como selecionado e enfileira o download (transcrição e análise vêm em seguida)."""
     videos = session.exec(select(Video).where(Video.youtube_id.in_(youtube_ids))).all()
     for video in videos:
         enqueue(session, JobType.download, video, force)
     return len(videos)
+
+
+def transcribed_videos(session: Session, youtube_ids: list[str]) -> list[Video]:
+    """Os vídeos da lista que já têm transcrição (os únicos que podem ser analisados)."""
+    return session.exec(
+        select(Video)
+        .join(Transcript, Transcript.video_id == Video.id)
+        .where(Video.youtube_id.in_(youtube_ids))
+        .order_by(Video.published_at.nulls_last())
+    ).all()
+
+
+def analyze_videos(session: Session, youtube_ids: list[str]) -> int:
+    """'Analisar selecionados': enfileira a análise dos vídeos transcritos ainda não analisados."""
+    count = 0
+    for video in transcribed_videos(session, youtube_ids):
+        if video.status in (VideoStatus.analyzed, VideoStatus.reviewed):
+            continue  # reanalisar é uma ação explícita na página do vídeo
+        enqueue(session, JobType.analyze, video)
+        count += 1
+    return count
+
+
+def enqueue_next_step(session: Session, job: Job, video: Video) -> None:
+    """Pipeline: download → transcrição → análise (se ANALYZE_AFTER_TRANSCRIBE)."""
+    if job.type == JobType.download:
+        enqueue(session, JobType.transcribe, video, job.force)
+    elif job.type == JobType.transcribe and get_settings().analyze_after_transcribe:
+        already = session.exec(select(Analysis.id).where(Analysis.video_id == video.id)).first()
+        if already is None:
+            enqueue(session, JobType.analyze, video)
+
+
+DEFAULT_COST_PER_MINUTE = 0.29 / 33  # medido no marco 2 (vídeo de 33 min, effort medium)
+
+
+def analysis_cost_per_minute(session: Session) -> tuple[float, int]:
+    """Custo médio por minuto de vídeo nas análises já feitas (ou o padrão medido), e quantas foram usadas."""
+    rows = session.exec(
+        select(Analysis.cost_usd, Video.duration_s).join(Video, Video.id == Analysis.video_id)
+        .where(Analysis.effort == get_settings().claude_effort)
+    ).all()
+    minutes = sum((d or 0) for _, d in rows) / 60
+    if len(rows) < 3 or minutes <= 0:
+        return DEFAULT_COST_PER_MINUTE, len(rows)
+    return sum(c for c, _ in rows) / minutes, len(rows)
 
 
 def cancel(session: Session, job: Job) -> None:
@@ -134,6 +194,9 @@ def run_step(
     if job_type not in STATUS_DURING:
         raise ValueError(f"Tipo de job não suportado: {job_type}")
 
+    original = video.status
+    if original in STATUS_DURING.values():  # retomado após interrupção
+        original = STATUS_BEFORE[job_type]
     _set_status(session, video, STATUS_DURING[job_type])
     try:
         if job_type == JobType.download:
@@ -149,11 +212,14 @@ def run_step(
             summary = f"Análise concluída (US$ {analysis.cost_usd:.3f}, {analysis.duration_s or 0:.0f} s)"
     except JobCanceled:
         session.rollback()
-        _set_status(session, video, STATUS_BEFORE[job_type])
+        _set_status(session, video, original)
         raise
     except Exception as e:  # Ctrl+C não marca erro: o worker retoma o job depois
         session.rollback()
         _set_status(session, video, VideoStatus.error, friendly_error(e))
         raise
-    _set_status(session, video, STATUS_AFTER[job_type])
+    after = STATUS_AFTER[job_type]
+    if not force and original in PIPELINE_ORDER and PIPELINE_ORDER.index(original) > PIPELINE_ORDER.index(after):
+        after = original  # ex.: baixar de novo (pulado) um vídeo já revisado continua "revisado"
+    _set_status(session, video, after)
     return summary

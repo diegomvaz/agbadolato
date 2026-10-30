@@ -1,0 +1,23 @@
+<div class="mt-4 rounded-md px-4 py-3 text-sm bg-violet-50 text-violet-900 border border-violet-200" data-confirm>
+  {% if n_videos %}
+  <p>
+    Analisar <strong>{{ n_videos }}</strong> vídeo(s) com o Claude ({{ model }}, effort {{ effort }})?
+    São {{ minutes|round|int }} min de vídeo, com custo estimado de <strong>US$ {{ '%.2f'|format(estimate) }}</strong>
+    <span class="text-violet-700">
+      ({% if based_on >= 3 %}média de {{ based_on }} análises já feitas{% else %}estimativa inicial; fica mais precisa depois de algumas análises{% endif %}).
+    </span>
+  </p>
+  {% if n_selected > n_videos %}
+  <p class="text-xs text-violet-700 mt-1">{{ n_selected - n_videos }} dos selecionados ficam de fora: ainda não foram transcritos ou já foram analisados.</p>
+  {% endif %}
+  <div class="flex gap-2 mt-2">
+    <button class="btn btn-primary btn-sm" hx-post="/videos/analyze" hx-include="#bulk" hx-target="#flash">Confirmar análise</button>
+    <button class="btn btn-secondary btn-sm" onclick="this.closest('[data-confirm]').remove()">Cancelar</button>
+  </div>
+  {% else %}
+  <div class="flex items-center justify-between gap-2">
+    <span>Nenhum dos {{ n_selected }} vídeo(s) selecionado(s) está transcrito e pendente de análise. Use “Processar selecionados” para baixar e transcrever antes.</span>
+    <button class="opacity-60 hover:opacity-100" onclick="this.closest('[data-confirm]').remove()" aria-label="Fechar">✕</button>
+  </div>
+  {% endif %}
+</div>

@@ -167,11 +167,56 @@ def process_videos(request: Request, session: SessionDep, ids: Annotated[list[st
     if not ids:
         return _flash(request, "Nenhum vídeo selecionado.", "error")
     count = jobs.process_videos(session, ids)
+    steps = "baixar, transcrever e analisar" if get_settings().analyze_after_transcribe else "baixar e transcrever"
     return _flash(
         request,
-        f"{count} vídeo(s) na fila para baixar e transcrever.",
+        f"{count} vídeo(s) na fila para {steps}.",
         **{"HX-Trigger": "refreshVideos, selectionProcessed"},
     )
+
+
+@app.get("/videos/analyze/estimate", response_class=HTMLResponse)
+def analyze_estimate(request: Request, session: SessionDep, ids: Annotated[list[str], Query()] = []):  # noqa: B006
+    """Confirmação de "Analisar selecionados" com a estimativa de custo."""
+    videos = [v for v in jobs.transcribed_videos(session, ids) if v.status not in (VideoStatus.analyzed, VideoStatus.reviewed)]
+    per_minute, based_on = jobs.analysis_cost_per_minute(session)
+    minutes = sum((v.duration_s or 0) for v in videos) / 60
+    return templates.TemplateResponse(
+        request,
+        "partials/analyze_confirm.html",
+        {
+            "n_selected": len(ids),
+            "n_videos": len(videos),
+            "minutes": minutes,
+            "estimate": minutes * per_minute,
+            "based_on": based_on,
+            "model": get_settings().claude_model,
+            "effort": get_settings().claude_effort,
+        },
+    )
+
+
+@app.post("/videos/analyze", response_class=HTMLResponse)
+def analyze_selected(request: Request, session: SessionDep, ids: Annotated[list[str], Form()] = []):  # noqa: B006
+    count = jobs.analyze_videos(session, ids)
+    if not count:
+        return _flash(request, "Nenhum dos vídeos selecionados está transcrito e pendente de análise.", "error")
+    return _flash(
+        request, f"{count} vídeo(s) na fila de análise.", **{"HX-Trigger": "refreshVideos, selectionProcessed"}
+    )
+
+
+@app.post("/videos/{youtube_id}/analyze", response_class=HTMLResponse)
+def analyze_video(request: Request, session: SessionDep, youtube_id: str, force: Annotated[bool, Form()] = False):
+    video = _get_video(session, youtube_id)
+    if video is None:
+        return _not_found(request)
+    if session.exec(select(Transcript.id).where(Transcript.video_id == video.id)).first() is None:
+        return _flash(request, "O vídeo ainda não foi transcrito.", "error", 409)
+    if video.status == VideoStatus.reviewed:
+        return _flash(request, "Este vídeo já foi revisado; a reanálise duplicaria eventos no catálogo.", "error", 409)
+    jobs.enqueue(session, JobType.analyze, video, force)
+    return Response(headers={"HX-Redirect": f"/videos/{youtube_id}"})
 
 
 @app.post("/videos/{youtube_id}/download", response_class=HTMLResponse)
@@ -316,13 +361,19 @@ def _jobs_response(request: Request, session: Session) -> Response:
 
 @app.get("/partials/worker-status", response_class=HTMLResponse)
 def worker_status(request: Request, session: SessionDep):
-    heartbeat = session.get(WorkerHeartbeat, 1)
-    alive = heartbeat is not None and (datetime.now() - heartbeat.last_seen).total_seconds() < WORKER_TIMEOUT_S
-    job = session.get(Job, heartbeat.current_job_id) if alive and heartbeat.current_job_id else None
-    video = session.get(Video, job.video_id) if job and job.video_id else None
+    """Indicador do worker: uma linha de heartbeat por pista (1 = mídia, 2 = IA)."""
+    fresh = [
+        hb for hb in session.exec(select(WorkerHeartbeat).order_by(WorkerHeartbeat.id))
+        if (datetime.now() - hb.last_seen).total_seconds() < WORKER_TIMEOUT_S
+    ]
+    running = []
+    for hb in fresh:
+        job = session.get(Job, hb.current_job_id) if hb.current_job_id else None
+        if job is not None:
+            running.append((job, session.get(Video, job.video_id) if job.video_id else None))
     queued = session.exec(select(func.count()).select_from(Job).where(Job.status == JobStatus.queued)).one()
     return templates.TemplateResponse(
         request,
         "partials/worker_status.html",
-        {"alive": alive, "job": job, "video": video, "queued": queued},
+        {"alive": bool(fresh), "running": running, "queued": queued},
     )

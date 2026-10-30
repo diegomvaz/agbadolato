@@ -532,6 +532,32 @@ def analysis_path(youtube_id: str) -> Path:
     return paths.video_dir(youtube_id) / "analysis.json"
 
 
+def _write_json(
+    json_path: Path,
+    video: Video,
+    result: ClaudeResult,
+    prompt_version: str,
+    effort: str,
+    cost: float,
+    discarded: list[dict[str, Any]],
+) -> None:
+    data = {
+        "youtube_id": video.youtube_id,
+        "model": result.model,
+        "served_by_model": result.served_by_model,
+        "prompt_version": prompt_version,
+        "effort": effort,
+        "stop_reason": result.stop_reason,
+        "usage": result.usage,
+        "cost_usd": cost,
+        "duration_s": result.duration_s,
+        "created_at": now().isoformat(timespec="seconds"),
+        "output": result.output.model_dump(mode="json"),
+        "discarded": discarded,
+    }
+    paths.atomic_write_text(json_path, json.dumps(data, ensure_ascii=False, indent=2))
+
+
 def analyze(
     session: Session,
     video: Video,
@@ -569,10 +595,22 @@ def analyze(
         raise ValueError("A transcrição está vazia.")
     context = build_catalog_context(session, video)
 
-    if result is None:
+    fresh = result is None
+    if fresh:
         if on_progress:
             on_progress(0.05, "Enviando a transcrição ao Claude…")
         result = call_claude(context, build_video_message(video, segments), on_progress, should_cancel)
+    analysis_cost = cost_usd(
+        result.served_by_model,
+        result.usage["input_tokens"],
+        result.usage["output_tokens"],
+        result.usage["cache_read_tokens"],
+        result.usage["cache_write_tokens"],
+    )
+    if fresh:
+        # grava a resposta paga antes de qualquer outro passo: se algo falhar depois,
+        # uma nova tentativa reaproveita o arquivo sem chamar a API de novo
+        _write_json(json_path, video, result, prompt_version, effort, analysis_cost, [])
 
     # reanálise: as sugestões ainda pendentes deste vídeo deixam de valer
     session.execute(
@@ -590,13 +628,7 @@ def analyze(
         output_tokens=result.usage["output_tokens"],
         cache_read_tokens=result.usage["cache_read_tokens"],
         cache_write_tokens=result.usage["cache_write_tokens"],
-        cost_usd=cost_usd(
-            result.served_by_model,
-            result.usage["input_tokens"],
-            result.usage["output_tokens"],
-            result.usage["cache_read_tokens"],
-            result.usage["cache_write_tokens"],
-        ),
+        cost_usd=analysis_cost,
         duration_s=result.duration_s,
         stop_reason=result.stop_reason,
         json_path=str(json_path),
@@ -604,28 +636,7 @@ def analyze(
     session.add(analysis)
     session.flush()
     conv = convert(session, video, analysis, result.output, context, segments)
-
-    paths.atomic_write_text(
-        json_path,
-        json.dumps(
-            {
-                "youtube_id": video.youtube_id,
-                "model": result.model,
-                "served_by_model": result.served_by_model,
-                "prompt_version": prompt_version,
-                "effort": effort,
-                "stop_reason": result.stop_reason,
-                "usage": result.usage,
-                "cost_usd": analysis.cost_usd,
-                "duration_s": result.duration_s,
-                "created_at": now().isoformat(timespec="seconds"),
-                "output": result.output.model_dump(mode="json"),
-                "discarded": conv.discarded,
-            },
-            ensure_ascii=False,
-            indent=2,
-        ),
-    )
+    _write_json(json_path, video, result, prompt_version, effort, analysis_cost, conv.discarded)
     session.commit()
     session.refresh(analysis)
     if on_progress:
