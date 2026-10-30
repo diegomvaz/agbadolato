@@ -5,3 +5,5 @@
 Dato -> Dart
 Dati -> Dart
 Darte -> Dart
+Cinca -> Simca
+Veraneia -> Veraneio
