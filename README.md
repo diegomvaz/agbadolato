@@ -17,12 +17,12 @@ funcionários e galpões. Cada vídeo traz atualizações de vários carros. Est
 
 ## Roadmap
 
-- [ ] **Fase 1 — Coleta e transcrição**
-  - [ ] Sincronizar a lista de vídeos do canal
-  - [ ] Tela de seleção de vídeos
-  - [ ] Download (yt-dlp) e extração de áudio (ffmpeg)
-  - [ ] Transcrição com faster-whisper (pt, com timestamps)
-  - [ ] Visualização da transcrição
+- [x] **Fase 1 — Coleta e transcrição** ([especificação](docs/SPEC-FASE1.md))
+  - [x] Sincronizar a lista de vídeos do canal
+  - [x] Tela de seleção de vídeos
+  - [x] Download (yt-dlp) e extração de áudio (ffmpeg)
+  - [x] Transcrição com faster-whisper (pt, com timestamps)
+  - [x] Visualização da transcrição
 - [ ] **Fase 2 — Catálogo com IA**
   - [ ] Extração de carros e eventos com o Claude
   - [ ] Fila de revisão (aprovar / editar / mesclar)
@@ -35,9 +35,10 @@ Python 3.12 · uv · FastAPI · Jinja2 + HTMX + Tailwind · SQLite/SQLModel · y
 
 ## Pré-requisitos (Windows)
 
-- Python 3.12+ e [uv](https://docs.astral.sh/uv/)
-- ffmpeg no PATH: `winget install ffmpeg`
-- GPU NVIDIA com driver atualizado, mais cuDNN e cuBLAS compatíveis com o faster-whisper
+- [uv](https://docs.astral.sh/uv/): `winget install astral-sh.uv` (o uv instala o Python 3.12 sozinho)
+- ffmpeg no PATH: `winget install Gyan.FFmpeg`
+- GPU NVIDIA com driver que suporte **CUDA 12** (versão 525 ou mais nova). As DLLs do cuBLAS e do cuDNN vêm pelo `uv sync`.
+  Sem GPU, use `WHISPER_DEVICE=cpu` e `WHISPER_COMPUTE_TYPE=int8` (fica bem mais lento).
 - *(Fase 2)* chave da API da Anthropic
 
 ## Configuração
@@ -46,13 +47,35 @@ Crie um `.env` a partir do `.env.example`. A variável principal é `MEDIA_DIR`,
 
 > ⚠️ Não use uma pasta sincronizada pelo OneDrive para `MEDIA_DIR`: os vídeos ocupam muitos GB.
 
-## Uso (previsto)
+## Uso
 
 ```bash
 uv sync
-uv run fastapi dev app/main.py
-# abrir http://localhost:8000
+uv run python -m app.cli doctor     # confere ffmpeg, yt-dlp, MEDIA_DIR, banco e GPU
 ```
+
+Abra **dois terminais** na pasta do projeto:
+
+```bash
+# terminal 1 — interface web (http://127.0.0.1:8000)
+uv run fastapi dev app/main.py --host 127.0.0.1
+
+# terminal 2 — worker que baixa e transcreve (um vídeo por vez)
+uv run python -m app.cli worker
+```
+
+Na interface, use **Sincronizar canal** para listar os vídeos, marque os que quer analisar e clique em
+**Processar selecionados**. Cada vídeo é baixado e transcrito em seguida. Acompanhe o andamento na tela **Fila**.
+
+### CLI (sem a fila, para depuração)
+
+```bash
+uv run python -m app.cli sync
+uv run python -m app.cli download <youtube_id> [--force]
+uv run python -m app.cli transcribe <youtube_id> [--force]
+```
+
+Sem `--force`, um passo cujo arquivo já existe é pulado.
 
 ## Aviso
 

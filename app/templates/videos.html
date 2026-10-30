@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="flex flex-wrap items-center gap-3 mb-4">
+  <h1 class="text-2xl font-semibold">Vídeos</h1>
+  <span class="text-sm text-stone-500">
+    {% if last_sync %}Última sincronização: {{ last_sync|datetime }}{% else %}Canal ainda não sincronizado{% endif %}
+  </span>
+  <button class="btn btn-primary ml-auto" hx-post="/sync" hx-target="#flash">↻ Sincronizar canal</button>
+</div>
+
+<div class="flex flex-wrap gap-2 mb-4 text-sm">
+  <button type="button" class="badge bg-white border border-stone-300 hover:bg-stone-50" data-quick-status="">
+    Todos ({{ total_videos }})
+  </button>
+  {% for s in statuses if counts.get(s) %}
+  <button type="button" class="badge {{ VIDEO_STATUS_COLORS[s] }} hover:ring-2 ring-stone-300" data-quick-status="{{ s }}">
+    {{ VIDEO_STATUS_LABELS[s] }} ({{ counts[s] }})
+  </button>
+  {% endfor %}
+</div>
+
+<form id="filters" class="card p-4 mb-4 flex flex-wrap gap-4 items-end"
+      hx-get="/partials/videos" hx-target="#videos-table" hx-swap="outerHTML"
+      hx-trigger="change, keyup[target.name=='q'] delay:400ms, submit">
+  <label class="flex flex-col text-xs text-stone-600 gap-1">
+    Buscar no título
+    <input class="input w-64" type="search" name="q" value="{{ filters.q }}" placeholder="ex.: Opala, Galaxie…">
+  </label>
+  <label class="flex flex-col text-xs text-stone-600 gap-1">
+    De
+    <input class="input" type="date" name="date_from" value="{{ filters.date_from }}">
+  </label>
+  <label class="flex flex-col text-xs text-stone-600 gap-1">
+    Até
+    <input class="input" type="date" name="date_to" value="{{ filters.date_to }}">
+  </label>
+  <label class="flex flex-col text-xs text-stone-600 gap-1">
+    Aba
+    <select class="input" name="tab">
+      <option value="">Todas</option>
+      {% for t in tabs %}
+      <option value="{{ t }}" {{ 'selected' if filters.tab == t }}>{{ TAB_LABELS.get(t, t) }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <fieldset class="flex flex-col text-xs text-stone-600 gap-1">
+    <legend class="mb-1">Status</legend>
+    <div class="flex flex-wrap gap-x-3 gap-y-1">
+      {% for s in statuses %}
+      <label class="inline-flex items-center gap-1 text-sm text-stone-800">
+        <input type="checkbox" name="status" value="{{ s }}" {{ 'checked' if s in filters.status }}>
+        {{ VIDEO_STATUS_LABELS[s] }}
+      </label>
+      {% endfor %}
+    </div>
+  </fieldset>
+</form>
+
+<form id="bulk" class="flex flex-wrap items-center gap-3 mb-3" hx-post="/videos/process" hx-target="#flash">
+  <div id="bulk-ids"></div>
+  <span class="text-sm text-stone-600"><span id="sel-count">0</span> selecionado(s)</span>
+  <button class="btn btn-primary" id="bulk-process" disabled>Processar selecionados</button>
+  <button type="button" class="btn btn-secondary" id="bulk-clear">Limpar seleção</button>
+</form>
+
+{% include "partials/videos_table.html" %}
+{% endblock %}

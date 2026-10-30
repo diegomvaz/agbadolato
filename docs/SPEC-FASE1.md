@@ -392,3 +392,17 @@ Cada marco termina com o fluxo daquele marco funcionando de ponta a ponta.
 - [ ] Clicar em um timestamp abre o YouTube no segundo certo (erro de até ±1 s).
 - [ ] A busca na transcrição destaca os resultados e mostra a contagem.
 - [ ] Um vídeo indisponível termina em `error` com a mensagem em pt-BR, e "Tentar de novo" o recoloca na fila.
+
+---
+
+## 14. Decisões da implementação
+
+O que mudou em relação ao texto acima durante a implementação (29/10/2026):
+
+- **Modelo:** `large-v3-turbo` com `int8_float16`, porque a GPU é uma GTX 1650 de 4 GB e o `large-v3` em `float16` não cabe nela. Os padrões em `config.py` e no `.env.example` seguem essa escolha.
+- **Trechos curtos:** o turbo devolve segmentos de quase 1 minuto. A transcrição usa `word_timestamps=True` e quebra os segmentos (`transcriber.split_segment`) no fim de frase ou vírgula depois de 5 s, sempre aos 12 s e em pausas maiores que 1,5 s.
+- **Áudio:** é decodificado com o `ffmpeg` para PCM 16 kHz e entregue como array ao Whisper, porque o faster-whisper 1.2 é incompatível com o PyAV 15+.
+- **Idioma do YouTube:** `extractor_args youtube:lang=pt` e `Accept-Language: pt-BR`. Sem isso, os títulos vêm traduzidos para o inglês.
+- **CUDA no Windows:** as DLLs vêm dos pacotes `nvidia-cublas-cu12` e `nvidia-cudnn-cu12` (via `uv sync`). O driver da NVIDIA precisa suportar CUDA 12.
+- **Datas:** horário local, sem fuso (`NaiveDatetime` no SQLModel).
+- **Cancelamento na transcrição:** é verificado a cada janela de ~30 s de áudio. Na CPU, isso pode levar uns 20 s para ter efeito.

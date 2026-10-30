@@ -1,0 +1,20 @@
+[project]
+name = "agbadolato"
+version = "0.1.0"
+description = "Catálogo da coleção de carros antigos do canal AG Badolato"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi[standard]>=0.115",
+    "sqlmodel>=0.0.22",
+    "pydantic-settings>=2.6",
+    "yt-dlp[default]>=2025.10.22",
+    "faster-whisper>=1.1.1",
+    "typer>=0.15",
+    # DLLs do CUDA 12 / cuDNN 9 usadas pelo ctranslate2 (faster-whisper) no Windows
+    "nvidia-cublas-cu12>=12.4; sys_platform == 'win32'",
+    "nvidia-cudnn-cu12>=9,<10; sys_platform == 'win32'",
+]
+
+[tool.uv]
+package = false

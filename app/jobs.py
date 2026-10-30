@@ -1,0 +1,130 @@
+"""Fila de jobs e execução dos passos (compartilhado por web, CLI e worker)."""
+
+import errno
+
+from sqlmodel import Session, select
+
+from app.models import ACTIVE_JOB_STATUSES, Job, JobStatus, JobType, Video, VideoStatus, now
+from app.services import CancelFn, JobCanceled, ProgressFn, downloader, transcriber, youtube
+
+# status do vídeo antes de cada passo; usado ao cancelar ou recuperar um job interrompido
+STATUS_BEFORE = {JobType.download: VideoStatus.selected, JobType.transcribe: VideoStatus.downloaded}
+STATUS_DURING = {JobType.download: VideoStatus.downloading, JobType.transcribe: VideoStatus.transcribing}
+STATUS_AFTER = {JobType.download: VideoStatus.downloaded, JobType.transcribe: VideoStatus.transcribed}
+
+
+def active_job(session: Session, job_type: JobType, video: Video | None) -> Job | None:
+    return session.exec(
+        select(Job).where(
+            Job.type == job_type,
+            Job.video_id == (video.id if video else None),
+            Job.status.in_(ACTIVE_JOB_STATUSES),
+        )
+    ).first()
+
+
+def enqueue(session: Session, job_type: JobType, video: Video | None = None, force: bool = False) -> Job:
+    """Coloca um job na fila. Se já existir um igual ativo, devolve o existente."""
+    if existing := active_job(session, job_type, video):
+        return existing
+    job = Job(type=job_type, video_id=video.id if video else None, force=force)
+    if video is not None:
+        if job_type == JobType.download and video.status in (VideoStatus.discovered, VideoStatus.error):
+            video.status = VideoStatus.selected
+        video.error = None
+        video.updated_at = now()
+        session.add(video)
+    session.add(job)
+    session.commit()
+    session.refresh(job)
+    return job
+
+
+def process_videos(session: Session, youtube_ids: list[str], force: bool = False) -> int:
+    """'Processar': marca como selecionado e enfileira o download (a transcrição vem em seguida)."""
+    videos = session.exec(select(Video).where(Video.youtube_id.in_(youtube_ids))).all()
+    for video in videos:
+        enqueue(session, JobType.download, video, force)
+    return len(videos)
+
+
+def cancel(session: Session, job: Job) -> None:
+    if job.status == JobStatus.queued:
+        job.status = JobStatus.canceled
+        job.finished_at = now()
+    elif job.status == JobStatus.running:
+        job.cancel_requested = True
+    session.add(job)
+    session.commit()
+
+
+def retry(session: Session, job: Job) -> Job:
+    video = session.get(Video, job.video_id) if job.video_id else None
+    return enqueue(session, job.type, video, job.force)
+
+
+def friendly_error(exc: BaseException) -> str:
+    """Traduz erros conhecidos em mensagens para a interface."""
+    msg = str(exc)
+    low = msg.lower()
+    if "sign in to confirm" in low or "http error 403" in low:
+        return (
+            "O YouTube bloqueou o download. Configure YTDLP_COOKIES_BROWSER no .env e atualize "
+            "o yt-dlp (uv lock --upgrade-package yt-dlp && uv sync)."
+        )
+    if any(
+        k in low
+        for k in ("private video", "video unavailable", "members-only", "join this channel", "has been removed")
+    ):
+        return "Vídeo indisponível no YouTube (privado, removido ou só para membros)."
+    if any(k in low for k in ("cudnn", "cublas", "cuda")):
+        return f"Falha ao usar a GPU. Rode `uv run python -m app.cli doctor`. Detalhe: {msg[:300]}"
+    if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
+        return "Sem espaço em disco em MEDIA_DIR."
+    return msg[:1000] or exc.__class__.__name__
+
+
+def _set_status(session: Session, video: Video, status: VideoStatus, error: str | None = None) -> None:
+    video.status = status
+    video.error = error
+    video.updated_at = now()
+    session.add(video)
+    session.commit()
+
+
+def run_step(
+    session: Session,
+    job_type: JobType,
+    video: Video | None,
+    force: bool = False,
+    on_progress: ProgressFn | None = None,
+    should_cancel: CancelFn | None = None,
+) -> str:
+    """Executa um passo atualizando o status do vídeo. Devolve um resumo para o job."""
+    if job_type == JobType.sync:
+        return youtube.sync_channel(session, on_progress).summary()
+    if video is None:
+        raise ValueError(f"O job '{job_type}' exige um vídeo.")
+    if job_type not in STATUS_DURING:
+        raise ValueError(f"Tipo de job não suportado na Fase 1: {job_type}")
+
+    _set_status(session, video, STATUS_DURING[job_type])
+    try:
+        if job_type == JobType.download:
+            info = downloader.download(video.youtube_id, force, on_progress, should_cancel)
+            if info:
+                youtube.apply_metadata(video, info)
+            summary = "Download concluído"
+        else:
+            transcript = transcriber.transcribe(session, video, force, on_progress, should_cancel)
+            summary = f"Transcrição concluída ({transcript.processing_s or 0:.0f} s de processamento)"
+    except JobCanceled:
+        session.rollback()
+        _set_status(session, video, STATUS_BEFORE[job_type])
+        raise
+    except Exception as e:  # Ctrl+C não marca erro: o worker retoma o job depois
+        session.rollback()
+        _set_status(session, video, VideoStatus.error, friendly_error(e))
+        raise
+    _set_status(session, video, STATUS_AFTER[job_type])
+    return summary

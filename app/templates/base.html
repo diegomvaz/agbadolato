@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Coleção AG Badolato{% endblock %}</title>
+  <link rel="icon" href="/static/logo.png">
+  <script src="https://cdn.tailwindcss.com/3.4.16"></script>
+  <script src="https://unpkg.com/htmx.org@2.0.4"></script>
+  <style type="text/tailwindcss">
+    .btn { @apply inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-sm font-medium transition disabled:opacity-50 cursor-pointer; }
+    .btn-primary { @apply bg-amber-500 text-stone-900 hover:bg-amber-400; }
+    .btn-secondary { @apply bg-white border border-stone-300 text-stone-700 hover:bg-stone-50; }
+    .btn-danger { @apply bg-white border border-red-300 text-red-700 hover:bg-red-50; }
+    .btn-sm { @apply px-2 py-1 text-xs; }
+    .badge { @apply inline-block rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap; }
+    .card { @apply bg-white rounded-lg shadow-sm border border-stone-200; }
+    .input { @apply rounded-md border border-stone-300 bg-white px-2 py-1.5 text-sm; }
+    .link { @apply text-amber-700 hover:text-amber-600 hover:underline; }
+  </style>
+</head>
+<body class="bg-stone-100 text-stone-900 min-h-screen">
+  <header class="bg-stone-900 text-stone-100">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-2">
+      <a href="/" class="flex items-center gap-3">
+        <img src="/static/logo.png" alt="" class="h-10 w-auto rounded">
+        <span class="font-semibold text-lg">Coleção AG Badolato</span>
+      </a>
+      <nav class="flex gap-4 text-sm">
+        <a href="/" class="{{ 'text-amber-400 font-medium' if active_nav == 'videos' else 'hover:text-amber-300' }}">Vídeos</a>
+        <a href="/jobs" class="{{ 'text-amber-400 font-medium' if active_nav == 'jobs' else 'hover:text-amber-300' }}">Fila</a>
+      </nav>
+      <div class="ml-auto text-sm" hx-get="/partials/worker-status" hx-trigger="load, every 3s"></div>
+    </div>
+  </header>
+
+  <div id="flash" class="max-w-7xl mx-auto px-4"></div>
+
+  <main class="max-w-7xl mx-auto px-4 py-6">
+    {% block content %}{% endblock %}
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

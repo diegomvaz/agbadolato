@@ -39,7 +39,7 @@ Cada vídeo comenta de 5 a 10 carros e traz a atualização de cada um. Com tant
 | Banco | SQLite + SQLModel (`data/app.db`) |
 | YouTube | `yt-dlp` (listagem com `--flat-playlist` e download) |
 | Áudio | `ffmpeg` |
-| Transcrição | `faster-whisper` `large-v3`, `device="cuda"`, `language="pt"`, VAD ligado |
+| Transcrição | `faster-whisper` `large-v3-turbo` + `int8_float16` (GTX 1650, 4 GB), `device="cuda"`, `language="pt"`, VAD ligado, timestamps por palavra |
 | IA (Fase 2) | API do Claude com saída estruturada (JSON schema) |
 
 Jobs (download, transcrição, análise) rodam em um **worker em background com fila**, **um job por vez** (GPU única).
@@ -146,5 +146,12 @@ Status do vídeo: `discovered → selected → downloading → downloaded → tr
 
 ## Próximo passo
 
-A especificação da Fase 1 está em [docs/SPEC-FASE1.md](docs/SPEC-FASE1.md) (telas, endpoints, schema, fluxo de jobs e critérios de aceite).
-Próximo passo: **implementar a Fase 1 seguindo os marcos da seção 12 da spec**, um marco por vez.
+A Fase 1 está implementada conforme [docs/SPEC-FASE1.md](docs/SPEC-FASE1.md) (veja a seção "Decisões da implementação" no fim da spec).
+Próximo passo: rodar a Fase 1 em volume com a GPU, consolidar e depois especificar a **Fase 2**.
+
+## Armadilhas conhecidas
+
+- O YouTube traduz os títulos automaticamente para o inglês; o yt-dlp roda com `extractor_args youtube:lang=pt`.
+- O faster-whisper 1.2 não funciona com o PyAV 15+ (`metadata_errors`); por isso o áudio é decodificado com o `ffmpeg` e entregue como array (`transcriber.load_audio`).
+- O SQLModel exige `NaiveDatetime` para datas sem fuso; todas as datas são em horário local.
+- As DLLs do CUDA vêm dos pacotes `nvidia-cublas-cu12`/`nvidia-cudnn-cu12` e são registradas em `transcriber._add_cuda_dll_dirs()`.

@@ -1,0 +1,92 @@
+"""Diagnóstico do ambiente (`python -m app.cli doctor`)."""
+
+import shutil
+import subprocess
+from dataclasses import dataclass
+from datetime import date, datetime
+
+from sqlalchemy import text
+
+from app.config import get_settings
+
+
+@dataclass
+class CheckResult:
+    name: str
+    ok: bool
+    detail: str
+
+
+def check_ffmpeg() -> CheckResult:
+    exe = shutil.which("ffmpeg")
+    if not exe:
+        return CheckResult("ffmpeg", False, "não encontrado no PATH — instale com `winget install ffmpeg`")
+    out = subprocess.run([exe, "-version"], capture_output=True, text=True).stdout
+    return CheckResult("ffmpeg", True, out.splitlines()[0] if out else exe)
+
+
+def check_ytdlp() -> CheckResult:
+    from yt_dlp.version import __version__
+
+    try:
+        age = (date.today() - datetime.strptime(__version__[:10], "%Y.%m.%d").date()).days
+    except ValueError:
+        return CheckResult("yt-dlp", True, __version__)
+    if age > 60:
+        return CheckResult(
+            "yt-dlp", False, f"{__version__} tem {age} dias — atualize: `uv lock --upgrade-package yt-dlp && uv sync`"
+        )
+    return CheckResult("yt-dlp", True, __version__)
+
+
+def check_media_dir() -> CheckResult:
+    try:
+        media = get_settings().media_dir
+    except Exception as e:  # validação do .env
+        return CheckResult("MEDIA_DIR", False, str(e))
+    probe = media / ".write_test"
+    try:
+        probe.write_text("ok")
+        probe.unlink()
+    except OSError as e:
+        return CheckResult("MEDIA_DIR", False, f"{media} sem permissão de escrita: {e}")
+    free_gb = shutil.disk_usage(media).free / 1024**3
+    return CheckResult("MEDIA_DIR", True, f"{media} ({free_gb:.0f} GB livres)")
+
+
+def check_database() -> CheckResult:
+    from app.db import get_engine, init_db
+
+    try:
+        init_db()
+        with get_engine().connect() as conn:
+            mode = conn.execute(text("PRAGMA journal_mode")).scalar()
+    except Exception as e:
+        return CheckResult("Banco", False, str(e))
+    return CheckResult("Banco", mode == "wal", f"{get_settings().db_file} (journal_mode={mode})")
+
+
+def check_gpu() -> CheckResult:
+    settings = get_settings()
+    if settings.whisper_device != "cuda":
+        return CheckResult("GPU", True, f"WHISPER_DEVICE={settings.whisper_device} (GPU não usada)")
+    try:
+        import numpy as np
+
+        from app.services.transcriber import load_model
+
+        model = load_model("tiny", device="cuda", compute_type=settings.whisper_compute_type)
+        segments, _ = model.transcribe(np.zeros(16000, dtype=np.float32), language="pt")
+        list(segments)
+        import ctranslate2
+
+        count = ctranslate2.get_cuda_device_count()
+    except Exception as e:
+        return CheckResult(
+            "GPU", False, f"{e} — confira o driver da NVIDIA (precisa suportar CUDA 12) e o `uv sync`"
+        )
+    return CheckResult("GPU", True, f"CUDA ok ({count} GPU, compute_type={settings.whisper_compute_type})")
+
+
+def doctor() -> list[CheckResult]:
+    return [check_ffmpeg(), check_ytdlp(), check_media_dir(), check_database(), check_gpu()]
