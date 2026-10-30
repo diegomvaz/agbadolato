@@ -1,12 +1,41 @@
-"""Catálogo: estado derivado pela data do vídeo, nomes de exibição e (marco 3) aprovação."""
+"""Catálogo: aprovação das sugestões, vínculos, mesclagem e estado derivado pela data do vídeo.
+
+Regra 1 do CLAUDE.md: as tabelas do catálogo só recebem dados por aqui (aprovação de um vídeo)
+ou por edição manual. As funções desta camada não fazem commit; quem chama decide a transação,
+exceto as operações de alto nível (approve_video, reject_analysis, relink_group, merge_cars).
+"""
 
 import unicodedata
-from dataclasses import dataclass
+from collections import defaultdict
+from dataclasses import dataclass, field
 from datetime import date
+from typing import Any
 
+from sqlalchemy import delete, update
 from sqlmodel import Session, select
 
-from app.models import Car, CarEvent, CarStatus
+from app.models import (
+    Car,
+    CarAlias,
+    CarEvent,
+    CarEventPerson,
+    CarStatus,
+    EventType,
+    Person,
+    Suggestion,
+    SuggestionKind,
+    SuggestionState,
+    Video,
+    VideoStatus,
+    Warehouse,
+    now,
+)
+
+CAR_FIELDS = ("make", "model", "version", "year", "color", "nickname", "plate")
+
+
+class ReviewError(ValueError):
+    """Operação de revisão inválida (mensagem para o usuário)."""
 
 
 def normalize(text: str) -> str:
@@ -19,7 +48,19 @@ def normalize(text: str) -> str:
 def car_display_name(car: Car) -> str:
     parts = [car.make, car.model, car.version, str(car.year) if car.year else None, car.color]
     name = " ".join(p for p in parts if p)
-    return name or car.nickname or f"Carro #{car.id}"
+    if car.nickname:
+        name = f'{name} "{car.nickname}"' if name else car.nickname
+    return name or f"Carro #{car.id}"
+
+
+def identification_name(ident: dict[str, Any]) -> str:
+    name = " ".join(str(ident[k]) for k in ("make", "model", "version", "year", "color") if ident.get(k))
+    if ident.get("nickname"):
+        name = f'{name} "{ident["nickname"]}"' if name else ident["nickname"]
+    return name or "(sem identificação)"
+
+
+# ---------- estado derivado pela data ----------
 
 
 @dataclass
@@ -29,7 +70,7 @@ class CarState:
     as_of: date | None = None
 
 
-def states_before(session: Session, before: date | None) -> dict[int, CarState]:
+def states_before(session: Session, before: date | None, car_ids: set[int] | None = None) -> dict[int, CarState]:
     """Estado de cada carro considerando só os eventos aprovados anteriores a `before`.
 
     O evento de maior (event_date, timestamp_s) com novo status/galpão define o estado.
@@ -40,6 +81,8 @@ def states_before(session: Session, before: date | None) -> dict[int, CarState]:
     )
     if before is not None:
         stmt = stmt.where(CarEvent.event_date < before)
+    if car_ids is not None:
+        stmt = stmt.where(CarEvent.car_id.in_(car_ids))
     states: dict[int, CarState] = {}
     for event in session.exec(stmt.order_by(CarEvent.event_date, CarEvent.timestamp_s, CarEvent.id)):
         state = states.setdefault(event.car_id, CarState())
@@ -49,3 +92,435 @@ def states_before(session: Session, before: date | None) -> dict[int, CarState]:
             state.warehouse_id = event.new_warehouse_id
         state.as_of = event.event_date
     return states
+
+
+def recompute_car_state(session: Session, car_ids: set[int]) -> None:
+    """Grava em Car o estado derivado do evento aprovado mais recente pela data do vídeo."""
+    if not car_ids:
+        return
+    states = states_before(session, None, car_ids)
+    for car in session.exec(select(Car).where(Car.id.in_(car_ids))):
+        state = states.get(car.id, CarState())
+        car.status, car.warehouse_id, car.state_as_of = state.status, state.warehouse_id, state.as_of
+        car.updated_at = now()
+        session.add(car)
+
+
+# ---------- galpões e pessoas ----------
+
+
+def get_or_create_warehouse(session: Session, name: str) -> Warehouse:
+    key = normalize(name)
+    for w in session.exec(select(Warehouse)):
+        if normalize(w.name) == key:
+            return w
+    w = Warehouse(name=name.strip())
+    session.add(w)
+    session.flush()
+    return w
+
+
+def get_or_create_person(session: Session, name: str, role: str | None = None) -> Person:
+    key = normalize(name)
+    for p in session.exec(select(Person)):
+        if normalize(p.name) == key:
+            if role and not p.role:
+                p.role = role
+                session.add(p)
+            return p
+    p = Person(name=name.strip(), role=role)
+    session.add(p)
+    session.flush()
+    return p
+
+
+# ---------- propagação dos carros novos pendentes ----------
+
+
+def _redirect_references(session: Session, new_car: Suggestion, car_id: int | None, note: str | None = None) -> None:
+    """Sugestões pendentes (de qualquer vídeo) que apontavam para `new_car` passam a apontar para `car_id`.
+
+    Com `car_id=None` (carro rejeitado), cada grupo que dependia dele ganha o próprio `new_car`,
+    montado a partir da identificação que o grupo trazia.
+    """
+    refs = session.exec(
+        select(Suggestion).where(
+            Suggestion.target_suggestion_id == new_car.id,
+            Suggestion.state == SuggestionState.pending,
+            Suggestion.id != new_car.id,
+        )
+    ).all()
+    if car_id is not None:
+        for s in refs:
+            s.target_car_id, s.target_suggestion_id = car_id, None
+            session.add(s)
+        return
+    groups: dict[tuple[int, str], list[Suggestion]] = defaultdict(list)
+    for s in refs:
+        groups[(s.video_id, s.group_key)].append(s)
+    for (video_id, group_key), items in groups.items():
+        ident: dict[str, Any] = {}
+        for s in items:
+            if s.kind == SuggestionKind.car_update:
+                ident.update(s.payload.get("changes", {}))
+        replacement = Suggestion(
+            analysis_id=items[0].analysis_id,
+            video_id=video_id,
+            kind=SuggestionKind.new_car,
+            group_key=group_key,
+            payload={"identification": {k: ident.get(k) for k in CAR_FIELDS}},
+            link_confidence=0.0,
+            link_reason="O carro pendente a que este grupo estava vinculado foi rejeitado.",
+            review_note=note or "vínculo removido: o carro proposto foi rejeitado",
+        )
+        session.add(replacement)
+        session.flush()
+        for s in items:
+            if s.kind == SuggestionKind.car_update:
+                s.state = SuggestionState.superseded
+            else:
+                s.target_suggestion_id = replacement.id
+            session.add(s)
+
+
+def _approve_new_car(session: Session, new_car: Suggestion) -> Car:
+    """Cria o Car a partir de uma sugestão new_car e redireciona quem apontava para ela."""
+    if new_car.state == SuggestionState.approved and new_car.result_id:
+        car = session.get(Car, new_car.result_id)
+        if car is not None:
+            return car
+    ident = new_car.payload.get("identification", {})
+    car = Car(**{k: ident.get(k) for k in CAR_FIELDS})
+    session.add(car)
+    session.flush()
+    new_car.state, new_car.result_id, new_car.reviewed_at = SuggestionState.approved, car.id, now()
+    session.add(new_car)
+    _redirect_references(session, new_car, car.id)
+    return car
+
+
+def _resolve_car(session: Session, items: list[Suggestion]) -> Car:
+    """Carro de um grupo: o vinculado, o pendente (aprovado agora) ou um novo."""
+    own_new = next((s for s in items if s.kind == SuggestionKind.new_car), None)
+    if own_new is not None:
+        return _approve_new_car(session, own_new)
+    head = items[0]
+    if head.target_car_id is not None:
+        car = session.get(Car, head.target_car_id)
+        if car is None:
+            raise ReviewError(f"O carro #{head.target_car_id} não existe mais. Refaça o vínculo.")
+        return car
+    if head.target_suggestion_id is not None:
+        pending = session.get(Suggestion, head.target_suggestion_id)
+        if pending is None or pending.state in (SuggestionState.rejected, SuggestionState.superseded):
+            raise ReviewError("O carro pendente vinculado foi rejeitado. Refaça o vínculo.")
+        return _approve_new_car(session, pending)
+    raise ReviewError("Há um grupo sem vínculo. Escolha um carro ou marque como novo.")
+
+
+# ---------- aprovação ----------
+
+
+@dataclass
+class ApprovalResult:
+    cars_created: int = 0
+    cars_updated: set[int] = field(default_factory=set)
+    events: int = 0
+    aliases: int = 0
+    warehouses: int = 0
+    people: int = 0
+
+
+def _video_date(video: Video) -> date:
+    if video.published_at is None:
+        raise ReviewError("O vídeo não tem data de publicação; baixe-o de novo para obter a data exata.")
+    return video.published_at.date()
+
+
+def approve_video(session: Session, video: Video) -> ApprovalResult:
+    """Aplica ao catálogo todas as sugestões pendentes do vídeo, numa única transação."""
+    event_date = _video_date(video)
+    pending = session.exec(
+        select(Suggestion)
+        .where(Suggestion.video_id == video.id, Suggestion.state == SuggestionState.pending)
+        .order_by(Suggestion.id)
+    ).all()
+    result = ApprovalResult()
+    reviewed_at = now()
+    try:
+        for s in pending:
+            if s.kind == SuggestionKind.new_warehouse:
+                w = get_or_create_warehouse(session, s.payload["name"])
+                s.result_id = w.id
+                result.warehouses += 1
+            elif s.kind == SuggestionKind.new_person:
+                p = get_or_create_person(session, s.payload["name"], s.payload.get("role"))
+                s.result_id = p.id
+                result.people += 1
+            else:
+                continue
+            s.state, s.reviewed_at = SuggestionState.approved, reviewed_at
+            session.add(s)
+
+        groups: dict[str, list[Suggestion]] = defaultdict(list)
+        for s in pending:
+            if s.kind in (SuggestionKind.new_car, SuggestionKind.car_update, SuggestionKind.alias, SuggestionKind.event):
+                groups[s.group_key].append(s)
+
+        existing_cars = set(session.exec(select(Car.id)).all())
+        for items in groups.values():
+            car = _resolve_car(session, items)
+            if car.id not in existing_cars:
+                existing_cars.add(car.id)
+                result.cars_created += 1
+            result.cars_updated.add(car.id)
+            aliases = {normalize(a.alias) for a in session.exec(select(CarAlias).where(CarAlias.car_id == car.id))}
+            for s in items:
+                if s.state != SuggestionState.pending:  # o new_car do grupo já foi aprovado em _resolve_car
+                    continue
+                if s.kind == SuggestionKind.car_update:
+                    for k, v in s.payload.get("changes", {}).items():
+                        if k in CAR_FIELDS and v is not None:
+                            setattr(car, k, v)
+                    car.updated_at = reviewed_at
+                    session.add(car)
+                    s.result_id = car.id
+                elif s.kind == SuggestionKind.alias:
+                    alias = s.payload["alias"].strip()
+                    if normalize(alias) not in aliases:
+                        session.add(CarAlias(car_id=car.id, alias=alias, source_video_id=video.id))
+                        aliases.add(normalize(alias))
+                        result.aliases += 1
+                    s.result_id = car.id
+                elif s.kind == SuggestionKind.event:
+                    s.result_id = _create_event(session, s, car, video, event_date).id
+                    result.events += 1
+                s.state, s.reviewed_at = SuggestionState.approved, reviewed_at
+                session.add(s)
+
+        recompute_car_state(session, result.cars_updated)
+        video.status, video.updated_at = VideoStatus.reviewed, reviewed_at
+        session.add(video)
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return result
+
+
+def _create_event(session: Session, s: Suggestion, car: Car, video: Video, event_date: date) -> CarEvent:
+    p = s.payload
+    warehouse = get_or_create_warehouse(session, p["new_warehouse"]) if p.get("new_warehouse") else None
+    event = CarEvent(
+        car_id=car.id,
+        video_id=video.id,
+        event_date=event_date,
+        timestamp_s=s.timestamp_s or 0,
+        type=EventType(p["type"]),
+        description=p["description"],
+        quote=s.quote or "",
+        confidence=s.confidence if s.confidence is not None else 1.0,
+        new_status=CarStatus(p["new_status"]) if p.get("new_status") else None,
+        new_warehouse_id=warehouse.id if warehouse else None,
+        suggestion_id=s.id,
+    )
+    session.add(event)
+    session.flush()
+    for name in dict.fromkeys(n.strip() for n in p.get("people", []) if n.strip()):
+        person = get_or_create_person(session, name)
+        session.add(CarEventPerson(event_id=event.id, person_id=person.id))
+    return event
+
+
+# ---------- ações da revisão ----------
+
+
+def set_suggestion_state(session: Session, s: Suggestion, state: SuggestionState) -> None:
+    """Rejeita ou reativa um item. Rejeitar um new_car rejeita o grupo e propaga para outros vídeos."""
+    if s.state not in (SuggestionState.pending, SuggestionState.rejected):
+        raise ReviewError("Esta sugestão já foi aplicada ou substituída.")
+    targets = [s]
+    if s.kind == SuggestionKind.new_car:
+        targets = session.exec(
+            select(Suggestion).where(
+                Suggestion.video_id == s.video_id,
+                Suggestion.group_key == s.group_key,
+                Suggestion.state.in_((SuggestionState.pending, SuggestionState.rejected)),
+            )
+        ).all()
+    for t in targets:
+        t.state = state
+        t.reviewed_at = now() if state == SuggestionState.rejected else None
+        session.add(t)
+    if s.kind == SuggestionKind.new_car and state == SuggestionState.rejected:
+        _redirect_references(session, s, None)
+    session.commit()
+
+
+def update_payload(session: Session, s: Suggestion, changes: dict[str, Any], quote: str | None = None) -> None:
+    """Edição do revisor antes da aprovação (tipo, descrição, campos do carro…)."""
+    if s.state != SuggestionState.pending:
+        raise ReviewError("Só é possível editar sugestões pendentes.")
+    payload = dict(s.payload)
+    if s.kind == SuggestionKind.new_car:
+        payload["identification"] = {**payload.get("identification", {}), **changes}
+    elif s.kind == SuggestionKind.car_update:
+        payload["changes"] = {**payload.get("changes", {}), **changes}
+    else:
+        payload.update(changes)
+    s.payload = payload  # atribuição nova para o SQLAlchemy detectar a mudança no JSON
+    if quote is not None:
+        s.quote = quote
+    session.add(s)
+    session.commit()
+
+
+def relink_group(session: Session, video: Video, group_key: str, target: str) -> None:
+    """Muda o vínculo de um grupo: "car:N", "pending:N" (carro novo de outro vídeo) ou "new"."""
+    items = session.exec(
+        select(Suggestion).where(
+            Suggestion.video_id == video.id,
+            Suggestion.group_key == group_key,
+            Suggestion.state == SuggestionState.pending,
+        )
+    ).all()
+    if not items:
+        raise ReviewError("Grupo não encontrado ou já revisado.")
+    own_new = next((s for s in items if s.kind == SuggestionKind.new_car), None)
+    update_s = next((s for s in items if s.kind == SuggestionKind.car_update), None)
+    ident = dict(own_new.payload.get("identification", {})) if own_new else {}
+    if update_s is not None:
+        ident.update({k: v for k, v in update_s.payload.get("changes", {}).items() if v is not None})
+
+    kind, _, num = target.partition(":")
+    target_car_id = target_suggestion_id = None
+    if kind == "car":
+        car = session.get(Car, int(num)) if num.isdigit() else None
+        if car is None:
+            raise ReviewError("Carro não encontrado.")
+        target_car_id = car.id
+        changes = {k: v for k, v in ident.items() if v is not None and getattr(car, k) != v}
+    elif kind == "pending":
+        pending = session.get(Suggestion, int(num)) if num.isdigit() else None
+        if pending is None or pending.kind != SuggestionKind.new_car or pending.state != SuggestionState.pending:
+            raise ReviewError("Carro pendente não encontrado.")
+        if pending.video_id == video.id and pending.group_key == group_key:
+            raise ReviewError("Um grupo não pode apontar para ele mesmo.")
+        target_suggestion_id = pending.id
+        changes = {k: v for k, v in ident.items() if v is not None}
+    elif kind == "new":
+        if own_new is not None:
+            return  # já é um carro novo
+        own_new = Suggestion(
+            analysis_id=items[0].analysis_id,
+            video_id=video.id,
+            kind=SuggestionKind.new_car,
+            group_key=group_key,
+            payload={"identification": {k: ident.get(k) for k in CAR_FIELDS}},
+            link_confidence=1.0,
+            link_reason="Marcado como carro novo na revisão.",
+        )
+        session.add(own_new)
+        session.flush()
+        for s in items:
+            if s.kind == SuggestionKind.car_update:
+                s.state = SuggestionState.superseded
+            else:
+                s.target_car_id, s.target_suggestion_id = None, own_new.id
+            session.add(s)
+        session.commit()
+        return
+    else:
+        raise ReviewError("Vínculo inválido.")
+
+    # vincular a um carro existente/pendente: o new_car deste grupo (se houver) deixa de valer
+    if own_new is not None:
+        own_new.state = SuggestionState.superseded
+        own_new.review_note = f"vinculado na revisão a {target}"
+        session.add(own_new)
+        session.flush()
+        if target_car_id is not None:
+            _redirect_references(session, own_new, target_car_id)
+        else:
+            for ref in session.exec(
+                select(Suggestion).where(
+                    Suggestion.target_suggestion_id == own_new.id, Suggestion.state == SuggestionState.pending
+                )
+            ):
+                ref.target_suggestion_id = target_suggestion_id
+                session.add(ref)
+    link = {"link_confidence": 1.0, "link_reason": "Vínculo escolhido na revisão."}
+    if update_s is not None:
+        update_s.payload = {"changes": changes}
+        update_s.link_confidence, update_s.link_reason = link["link_confidence"], link["link_reason"]
+    else:
+        update_s = Suggestion(
+            analysis_id=items[0].analysis_id,
+            video_id=video.id,
+            kind=SuggestionKind.car_update,
+            group_key=group_key,
+            payload={"changes": changes},
+            **link,
+        )
+        items.append(update_s)
+    for s in items:
+        if s is own_new:
+            continue
+        s.target_car_id, s.target_suggestion_id = target_car_id, target_suggestion_id
+        session.add(s)
+    session.commit()
+
+
+def reject_analysis(session: Session, video: Video) -> None:
+    """Descarta a análise do vídeo: tudo pendente vira rejected e o vídeo volta a 'transcrito'."""
+    pending = session.exec(
+        select(Suggestion).where(Suggestion.video_id == video.id, Suggestion.state == SuggestionState.pending)
+    ).all()
+    for s in pending:
+        s.state, s.reviewed_at = SuggestionState.rejected, now()
+        session.add(s)
+    session.flush()
+    for s in pending:
+        if s.kind == SuggestionKind.new_car:
+            _redirect_references(session, s, None)
+    video.status, video.updated_at = VideoStatus.transcribed, now()
+    session.add(video)
+    session.commit()
+
+
+# ---------- mesclagem ----------
+
+
+def merge_cars(session: Session, keep: Car, remove: Car) -> None:
+    """Junta duas fichas duplicadas: aliases, eventos e sugestões vão para `keep`."""
+    if keep.id == remove.id:
+        raise ReviewError("Escolha dois carros diferentes.")
+    for k in (*CAR_FIELDS, "chassis", "notes", "cover_photo"):
+        if getattr(keep, k) in (None, "") and getattr(remove, k) not in (None, ""):
+            setattr(keep, k, getattr(remove, k))
+    keep_aliases = {normalize(a.alias) for a in session.exec(select(CarAlias).where(CarAlias.car_id == keep.id))}
+    for a in session.exec(select(CarAlias).where(CarAlias.car_id == remove.id)).all():
+        if normalize(a.alias) in keep_aliases:
+            session.delete(a)
+        else:
+            a.car_id = keep.id
+            keep_aliases.add(normalize(a.alias))
+            session.add(a)
+    session.execute(update(CarEvent).where(CarEvent.car_id == remove.id).values(car_id=keep.id))
+    session.execute(update(Suggestion).where(Suggestion.target_car_id == remove.id).values(target_car_id=keep.id))
+    session.flush()
+    session.delete(remove)
+    keep.updated_at = now()
+    session.add(keep)
+    session.flush()
+    recompute_car_state(session, {keep.id})
+    session.commit()
+
+
+def delete_event(session: Session, event: CarEvent) -> None:
+    session.execute(delete(CarEventPerson).where(CarEventPerson.event_id == event.id))
+    car_id = event.car_id
+    session.delete(event)
+    session.flush()
+    recompute_car_state(session, {car_id})
+    session.commit()

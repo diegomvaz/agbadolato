@@ -59,7 +59,7 @@ class Settings(BaseSettings):
     # fase 2
     anthropic_api_key: SecretStr | None = None
     claude_model: str = "claude-opus-5-5"
-    claude_effort: str = "high"
+    claude_effort: str = "medium"  # 40% mais barato que high com a mesma qualidade nos testes (out/2026)
     analyze_after_transcribe: bool = True
 
     @field_validator("media_dir")

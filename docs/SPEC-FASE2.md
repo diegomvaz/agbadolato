@@ -141,7 +141,7 @@ recompute_car_state(car):
 ### 5.1 Chamada
 - SDK oficial `anthropic` (Python), cliente `anthropic.Anthropic()`, que lê a chave de `ANTHROPIC_API_KEY`.
 - Modelo: `CLAUDE_MODEL`, padrão `claude-opus-5-5`.
-- `thinking: {"type": "adaptive"}` e `output_config.effort = CLAUDE_EFFORT`, padrão `high`. O padrão do Opus 5.5 é `medium`, mas ligar menções vagas ao carro certo pede mais raciocínio.
+- `thinking: {"type": "adaptive"}` e `output_config.effort = CLAUDE_EFFORT`, padrão `medium`. No teste do marco 2 (vídeos de 31 e 33 min), o `high` custou US$ 0,48 e o `medium` US$ 0,29, com a mesma qualidade de vínculos. Um vídeo mal analisado pode ser reanalisado com `high`.
 - **Streaming** com `max_tokens` alto (64000) e `get_final_message()`, para evitar timeout HTTP.
 - **Saída estruturada:** `output_config.format` com o JSON Schema gerado pelos modelos Pydantic da seção 5.3. A resposta é validada com Pydantic.
 - **Fallback de recusa:** `fallbacks: "default"` com o beta `server-side-fallback-2026-07-01`. Se o fallback atuar, `Analysis.served_by_model` registra qual modelo respondeu. Uma resposta com `stop_reason == "refusal"` vira erro no job.
@@ -323,7 +323,7 @@ O worker continua sendo **um processo**, agora com **duas threads**, cada uma ex
 |---|---|---|
 | `ANTHROPIC_API_KEY` | **obrigatória para analisar** | Chave da API. O `doctor` confere se ela existe e se é válida, com uma chamada barata a `models.retrieve`. |
 | `CLAUDE_MODEL` | `claude-opus-5-5` | |
-| `CLAUDE_EFFORT` | `high` | `low` / `medium` / `high` / `xhigh` / `max` |
+| `CLAUDE_EFFORT` | `medium` | `low` / `medium` / `high` / `xhigh` / `max` |
 | `ANALYZE_AFTER_TRANSCRIBE` | `true` | Enfileira a análise sozinha depois da transcrição. |
 
 ---

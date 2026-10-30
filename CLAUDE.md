@@ -43,7 +43,7 @@ O status e o galpão de um carro são **derivados** (`catalog.recompute_car_stat
 | YouTube | `yt-dlp` (listagem com `--flat-playlist` e download) |
 | Áudio | `ffmpeg` |
 | Transcrição | `faster-whisper` `large-v3-turbo` + `int8_float16` (GTX 1650, 4 GB), `device="cuda"`, `language="pt"`, VAD ligado, timestamps por palavra |
-| IA (Fase 2) | API do Claude (SDK `anthropic`), `claude-opus-5-5`, effort `high`, saída estruturada (JSON schema), prompt caching |
+| IA (Fase 2) | API do Claude (SDK `anthropic`), `claude-opus-5-5`, effort `medium` (~US$ 0,29 por vídeo de 30 min), saída estruturada (JSON schema), prompt caching |
 
 Jobs rodam em um **worker em background com fila**, com duas pistas de **um job por vez** cada: mídia (`sync`, `download`, `transcribe`, que usam a GPU única) e IA (`analyze`, que só chama a API).
 
