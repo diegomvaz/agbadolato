@@ -1,0 +1,150 @@
+# CLAUDE.md — Catálogo da Coleção AG Badolato
+
+Este arquivo orienta o Claude (e qualquer desenvolvedor) sobre a intenção, a arquitetura e as regras do projeto.
+
+## Intenção do projeto
+
+**Alexandre Badolato** mantém o canal **https://www.youtube.com/agbadolato**, com vlogs sobre o dia a dia de colecionador de carros antigos:
+mecânica, restauração, manutenção, documentação, funcionários e os galpões onde a coleção fica guardada.
+
+A coleção é grande. Há carros restaurados, originais, em fila de restauração e parados aguardando documentação.
+Cada vídeo comenta de 5 a 10 carros e traz a atualização de cada um. Com tantos carros, é difícil acompanhar a situação de cada um.
+
+**Objetivo:** consolidar automaticamente tudo o que é dito nos vídeos em um **catálogo de carros**:
+- uma **galeria/tabela** com todos os carros da coleção;
+- uma **ficha por carro** com características básicas (marca, modelo, ano, cor, status, galpão…);
+- uma **linha do tempo de atualizações** por carro (manutenções, problemas, trocas de peça, mudança de galpão, documentação), cada uma ligada ao vídeo e ao **momento exato** em que foi citada.
+
+## Fases
+
+### Fase 1 — Coleta e transcrição (escopo atual)
+1. Ler o canal no YouTube e listar os vídeos (metadados, sem baixar).
+2. Na interface, **selecionar** os vídeos que serão analisados.
+3. **Baixar** o vídeo selecionado e salvar em disco.
+4. **Transcrever** o áudio (português) com timestamps e salvar em disco e no banco.
+5. Visualizar a transcrição com timestamps clicáveis (link para `youtube.com/watch?v=<id>&t=<s>`).
+
+### Fase 2 — Catálogo com IA (depois que a Fase 1 estiver consolidada)
+1. Enviar cada transcrição ao Claude, junto com o **catálogo atual** (carros + aliases).
+2. O Claude devolve um JSON estruturado com as menções: carro existente (por id) ou proposta de carro novo, eventos e mudanças de status/galpão.
+3. As sugestões vão para uma **fila de revisão humana** (aprovar / editar / mesclar) antes de entrar no catálogo.
+4. Telas de galeria, tabela, ficha do carro com linha do tempo, galpões e funcionários.
+
+## Stack
+
+| Camada | Tecnologia |
+|---|---|
+| Linguagem / ambiente | Python 3.12 + `uv` |
+| Web | FastAPI + Jinja2 + HTMX + Tailwind (CDN), sem build de frontend |
+| Banco | SQLite + SQLModel (`data/app.db`) |
+| YouTube | `yt-dlp` (listagem com `--flat-playlist` e download) |
+| Áudio | `ffmpeg` |
+| Transcrição | `faster-whisper` `large-v3`, `device="cuda"`, `language="pt"`, VAD ligado |
+| IA (Fase 2) | API do Claude com saída estruturada (JSON schema) |
+
+Jobs (download, transcrição, análise) rodam em um **worker em background com fila**, **um job por vez** (GPU única).
+
+## Estrutura de pastas (planejada)
+
+```
+agbadolato/
+  CLAUDE.md, README.md, pyproject.toml, .env.example, .gitignore
+  logo.png, logo2.jpg   # logos do canal (podem ir para assets/)
+  app/
+    main.py             # FastAPI
+    config.py           # settings lidas do .env
+    db.py, models.py
+    jobs.py             # enqueue / cancel / retry
+    services/           # paths.py, youtube.py, downloader.py, transcriber.py, checks.py, (fase 2) extractor.py
+    worker.py           # fila de jobs (processo separado)
+    cli.py              # Typer: init-db, doctor, sync, download, transcribe, worker
+    templates/, static/
+  data/app.db           # SQLite (fora do git)
+  docs/SPEC-FASE1.md    # especificação da Fase 1
+```
+
+### Armazenamento de mídia
+
+A mídia fica em `MEDIA_DIR` (definido no `.env`). **Ele deve ficar fora do OneDrive**, porque os vídeos ocupam muitos GB.
+Hoje `MEDIA_DIR` aponta para a própria pasta do projeto (`C:\Users\marti\Documents\agbadolato`), que não é sincronizada; a pasta `videos/` está no `.gitignore`.
+
+```
+<MEDIA_DIR>/videos/<youtube_id>/
+  metadata.json     # info do yt-dlp
+  video.mp4         # até 720p
+  audio.m4a
+  transcript.json   # [{start, end, text}, ...]
+  transcript.txt
+  transcript.srt
+```
+
+## Modelo de dados
+
+**Fase 1**
+- `Video`: youtube_id, título, data de publicação, duração, thumbnail, url, **status**, erro
+- `Transcript`: video_id, modelo, idioma, tempo de processamento, caminhos dos arquivos, texto
+- `TranscriptSegment`: transcript_id, idx, start, end, text
+- `Job`: tipo (`sync` | `download` | `transcribe` | `analyze`), video_id, status, progresso, erro, timestamps
+- `WorkerHeartbeat`: último sinal do worker (para a interface saber se ele está rodando)
+
+Status do vídeo: `discovered → selected → downloading → downloaded → transcribing → transcribed → analyzing → analyzed → reviewed`, além de `error`.
+
+**Fase 2**
+- `Car`: marca, modelo, versão, ano, cor, apelido, placa/chassi (se citado), status, galpão atual, foto principal
+- `CarAlias`: formas como o Alexandre se refere ao carro ("o Opala preto", "o Galaxie do vovô")
+- `Warehouse`: galpão
+- `Person`: funcionário, mecânico, despachante…
+- `CarEvent`: car_id, video_id, timestamp (s), tipo, descrição, **citação literal**, confiança
+- `Suggestion`: saída da IA aguardando revisão
+
+### Glossário
+
+**Status do carro**
+- `original`: original, sem restauração
+- `restored`: restaurado
+- `in_restoration`: em restauração
+- `restoration_queue`: fila de restauração
+- `awaiting_documents`: aguardando documentação
+- `stopped`: parado
+- `for_sale`: à venda
+- `sold`: vendido
+- `unknown`: desconhecido
+
+**Tipo de evento**
+- `maintenance`: manutenção
+- `restoration`: restauração
+- `problem`: problema/defeito
+- `part_replacement`: troca de peça
+- `warehouse_move`: mudança de galpão
+- `documentation`: documentação
+- `acquisition`: compra/chegada
+- `sale`: venda/saída
+- `note`: observação geral
+
+## Convenções
+
+- **Código, nomes de tabelas, campos e enums em inglês**. **Interface e textos para o usuário em português (pt-BR).**
+- Configuração via `.env`, com `.env.example` versionado. Nunca versionar mídia, `data/`, `.env` ou chaves de API.
+- Caminhos sempre via `pathlib`, porque o ambiente é **Windows**.
+- Os serviços (`services/`) não dependem da camada web e devem poder rodar via CLI para depuração.
+- Todo processamento deve ser **idempotente**: se o arquivo já existe, o passo é pulado; reprocessar exige um pedido explícito.
+
+## Regras para a IA (Fase 2)
+
+1. **Nunca** gravar carro ou evento no catálogo sem passar pela fila de revisão.
+2. Todo evento guarda **video_id + timestamp + citação literal** da transcrição. Sem citação não há evento.
+3. Na dúvida entre "carro existente" e "carro novo", **sugerir vínculo com baixa confiança** em vez de criar uma duplicata.
+4. Não inventar dados: um campo que não foi citado fica vazio (ano, cor, placa etc.).
+5. Registrar o modelo usado, os tokens consumidos e o custo de cada análise.
+
+## Pontos de atenção
+
+- Os vídeos são baixados **apenas para uso pessoal e de análise**. O catálogo não republica conteúdo e sempre aponta para o vídeo original.
+- O `yt-dlp` precisa ser mantido atualizado. Se o YouTube bloquear, pode ser necessário usar `--cookies-from-browser`.
+- O `faster-whisper` com CUDA exige cuDNN e cuBLAS compatíveis.
+- O `ffmpeg` precisa estar no PATH.
+
+## Próximo passo
+
+A especificação da Fase 1 está em [docs/SPEC-FASE1.md](docs/SPEC-FASE1.md) (telas, endpoints, schema, fluxo de jobs e critérios de aceite).
+Próximo passo: **implementar a Fase 1 seguindo os marcos da seção 12 da spec**, um marco por vez.
