@@ -4,7 +4,7 @@ from datetime import datetime
 
 from jinja2 import Environment
 
-from app.models import JobStatus, JobType, VideoStatus
+from app.models import CarStatus, EventType, JobStatus, JobType, VideoStatus
 
 VIDEO_STATUS_LABELS = {
     VideoStatus.discovered: "Descoberto",
@@ -13,6 +13,9 @@ VIDEO_STATUS_LABELS = {
     VideoStatus.downloaded: "Baixado",
     VideoStatus.transcribing: "Transcrevendo",
     VideoStatus.transcribed: "Transcrito",
+    VideoStatus.analyzing: "Analisando",
+    VideoStatus.analyzed: "Aguardando revisão",
+    VideoStatus.reviewed: "Revisado",
     VideoStatus.error: "Erro",
 }
 
@@ -23,7 +26,46 @@ VIDEO_STATUS_COLORS = {
     VideoStatus.downloaded: "bg-indigo-100 text-indigo-800",
     VideoStatus.transcribing: "bg-amber-100 text-amber-800",
     VideoStatus.transcribed: "bg-emerald-100 text-emerald-800",
+    VideoStatus.analyzing: "bg-amber-100 text-amber-800",
+    VideoStatus.analyzed: "bg-violet-100 text-violet-800",
+    VideoStatus.reviewed: "bg-teal-100 text-teal-800",
     VideoStatus.error: "bg-red-100 text-red-800",
+}
+
+CAR_STATUS_LABELS = {
+    CarStatus.original: "Original",
+    CarStatus.restored: "Restaurado",
+    CarStatus.in_restoration: "Em restauração",
+    CarStatus.restoration_queue: "Fila de restauração",
+    CarStatus.awaiting_documents: "Aguardando documentação",
+    CarStatus.stopped: "Parado",
+    CarStatus.for_sale: "À venda",
+    CarStatus.sold: "Vendido",
+    CarStatus.unknown: "Desconhecido",
+}
+
+CAR_STATUS_COLORS = {
+    CarStatus.original: "bg-sky-100 text-sky-800",
+    CarStatus.restored: "bg-emerald-100 text-emerald-800",
+    CarStatus.in_restoration: "bg-amber-100 text-amber-800",
+    CarStatus.restoration_queue: "bg-orange-100 text-orange-800",
+    CarStatus.awaiting_documents: "bg-violet-100 text-violet-800",
+    CarStatus.stopped: "bg-stone-200 text-stone-700",
+    CarStatus.for_sale: "bg-lime-100 text-lime-800",
+    CarStatus.sold: "bg-stone-300 text-stone-600",
+    CarStatus.unknown: "bg-stone-100 text-stone-500",
+}
+
+EVENT_TYPE_LABELS = {
+    EventType.maintenance: "Manutenção",
+    EventType.restoration: "Restauração",
+    EventType.problem: "Problema",
+    EventType.part_replacement: "Troca de peça",
+    EventType.warehouse_move: "Mudança de galpão",
+    EventType.documentation: "Documentação",
+    EventType.acquisition: "Compra/chegada",
+    EventType.sale: "Venda/saída",
+    EventType.note: "Observação",
 }
 
 JOB_TYPE_LABELS = {
@@ -84,5 +126,8 @@ def register(env: Environment) -> None:
         JOB_STATUS_LABELS=JOB_STATUS_LABELS,
         JOB_STATUS_COLORS=JOB_STATUS_COLORS,
         TAB_LABELS=TAB_LABELS,
+        CAR_STATUS_LABELS=CAR_STATUS_LABELS,
+        CAR_STATUS_COLORS=CAR_STATUS_COLORS,
+        EVENT_TYPE_LABELS=EVENT_TYPE_LABELS,
         elapsed=fmt_elapsed,
     )

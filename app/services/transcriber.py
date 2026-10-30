@@ -190,6 +190,36 @@ def save_transcript(session: Session, video: Video, data: dict[str, Any]) -> Tra
     return transcript
 
 
+def write_transcript_files(youtube_id: str, data: dict[str, Any]) -> None:
+    json_path, txt_path, srt_path = paths.transcript_paths(youtube_id)
+    paths.atomic_write_text(txt_path, to_txt(data["segments"]))
+    paths.atomic_write_text(srt_path, to_srt(data["segments"]))
+    # o JSON por último: a existência dele marca a transcrição como concluída
+    paths.atomic_write_text(json_path, json.dumps(data, ensure_ascii=False, indent=2))
+
+
+def reapply_corrections(session: Session, video: Video) -> int:
+    """Reaplica o corrections.txt a uma transcrição existente, sem rodar o Whisper.
+
+    Devolve quantos trechos mudaram.
+    """
+    json_path = paths.transcript_paths(video.youtube_id).json
+    if not json_path.exists():
+        return 0
+    data = json.loads(json_path.read_text(encoding="utf-8"))
+    rules = load_corrections()
+    changed = 0
+    for seg in data["segments"]:
+        fixed = apply_corrections(seg["text"], rules)
+        if fixed != seg["text"]:
+            seg["text"] = fixed
+            changed += 1
+    if changed:
+        write_transcript_files(video.youtube_id, data)
+        save_transcript(session, video, data)
+    return changed
+
+
 def transcribe(
     session: Session,
     video: Video,
@@ -199,7 +229,7 @@ def transcribe(
 ) -> Transcript:
     settings = get_settings()
     yid = video.youtube_id
-    json_path, txt_path, srt_path = paths.transcript_paths(yid)
+    json_path = paths.transcript_paths(yid).json
 
     if json_path.exists() and not force:
         if on_progress:
@@ -249,10 +279,7 @@ def transcribe(
         "created_at": now().isoformat(timespec="seconds"),
         "segments": segments,
     }
-    paths.atomic_write_text(txt_path, to_txt(segments))
-    paths.atomic_write_text(srt_path, to_srt(segments))
-    # o JSON por último: a existência dele marca a transcrição como concluída
-    paths.atomic_write_text(json_path, json.dumps(data, ensure_ascii=False, indent=2))
+    write_transcript_files(yid, data)
     transcript = save_transcript(session, video, data)
     if on_progress:
         on_progress(1.0, f"Transcrição concluída: {len(segments)} trechos")

@@ -88,5 +88,29 @@ def check_gpu() -> CheckResult:
     return CheckResult("GPU", True, f"CUDA ok ({count} GPU, compute_type={settings.whisper_compute_type})")
 
 
+def check_claude() -> CheckResult:
+    """Confere a chave e o modelo consultando os dados do modelo (não consome créditos)."""
+    import anthropic
+
+    from app.services.claude import MissingApiKey, get_client
+
+    model = get_settings().claude_model
+    try:
+        info = get_client().models.retrieve(model)
+    except MissingApiKey as e:
+        return CheckResult("Claude API", False, f"{e} Crie a chave em console.anthropic.com.")
+    except anthropic.AuthenticationError:
+        return CheckResult("Claude API", False, "chave inválida — confira ANTHROPIC_API_KEY no .env")
+    except anthropic.PermissionDeniedError:
+        return CheckResult("Claude API", False, "a chave não tem permissão para usar a API")
+    except anthropic.NotFoundError:
+        return CheckResult("Claude API", False, f"modelo '{model}' não encontrado — confira CLAUDE_MODEL no .env")
+    except anthropic.APIConnectionError:
+        return CheckResult("Claude API", False, "sem conexão com api.anthropic.com")
+    except anthropic.APIStatusError as e:
+        return CheckResult("Claude API", False, f"erro {e.status_code}: {e.message}")
+    return CheckResult("Claude API", True, f"{info.display_name} ({info.id}), effort={get_settings().claude_effort}")
+
+
 def doctor() -> list[CheckResult]:
-    return [check_ffmpeg(), check_ytdlp(), check_media_dir(), check_database(), check_gpu()]
+    return [check_ffmpeg(), check_ytdlp(), check_media_dir(), check_database(), check_gpu(), check_claude()]
