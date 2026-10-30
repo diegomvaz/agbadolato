@@ -98,13 +98,10 @@ class Worker:
                 job.progress = 0
                 job.message = "Retomado após interrupção do worker"
                 s.add(job)
-            stuck = s.exec(
-                select(Video).where(Video.status.in_((VideoStatus.downloading, VideoStatus.transcribing)))
-            ).all()
+            back_to = {status: jobs.STATUS_BEFORE[job_type] for job_type, status in jobs.STATUS_DURING.items()}
+            stuck = s.exec(select(Video).where(Video.status.in_(back_to))).all()
             for video in stuck:
-                video.status = (
-                    VideoStatus.selected if video.status == VideoStatus.downloading else VideoStatus.downloaded
-                )
+                video.status = back_to[video.status]
                 s.add(video)
             s.commit()
 

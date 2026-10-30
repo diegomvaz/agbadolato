@@ -2,15 +2,29 @@
 
 import errno
 
+import anthropic
 from sqlmodel import Session, select
 
 from app.models import ACTIVE_JOB_STATUSES, Job, JobStatus, JobType, Video, VideoStatus, now
-from app.services import CancelFn, JobCanceled, ProgressFn, downloader, transcriber, youtube
+from app.services import CancelFn, JobCanceled, ProgressFn, downloader, extractor, transcriber, youtube
+from app.services.claude import MissingApiKey
 
 # status do vídeo antes de cada passo; usado ao cancelar ou recuperar um job interrompido
-STATUS_BEFORE = {JobType.download: VideoStatus.selected, JobType.transcribe: VideoStatus.downloaded}
-STATUS_DURING = {JobType.download: VideoStatus.downloading, JobType.transcribe: VideoStatus.transcribing}
-STATUS_AFTER = {JobType.download: VideoStatus.downloaded, JobType.transcribe: VideoStatus.transcribed}
+STATUS_BEFORE = {
+    JobType.download: VideoStatus.selected,
+    JobType.transcribe: VideoStatus.downloaded,
+    JobType.analyze: VideoStatus.transcribed,
+}
+STATUS_DURING = {
+    JobType.download: VideoStatus.downloading,
+    JobType.transcribe: VideoStatus.transcribing,
+    JobType.analyze: VideoStatus.analyzing,
+}
+STATUS_AFTER = {
+    JobType.download: VideoStatus.downloaded,
+    JobType.transcribe: VideoStatus.transcribed,
+    JobType.analyze: VideoStatus.analyzed,
+}
 
 
 def active_job(session: Session, job_type: JobType, video: Video | None) -> Job | None:
@@ -65,6 +79,18 @@ def retry(session: Session, job: Job) -> Job:
 
 def friendly_error(exc: BaseException) -> str:
     """Traduz erros conhecidos em mensagens para a interface."""
+    if isinstance(exc, MissingApiKey):
+        return "ANTHROPIC_API_KEY não está preenchida no .env. Crie a chave em console.anthropic.com."
+    if isinstance(exc, anthropic.AuthenticationError):
+        return "Chave da API do Claude inválida. Confira ANTHROPIC_API_KEY no .env."
+    if isinstance(exc, anthropic.RateLimitError):
+        return "Limite de uso da API do Claude atingido. Tente de novo mais tarde."
+    if isinstance(exc, anthropic.APIConnectionError):
+        return "Sem conexão com a API do Claude. Confira a internet e tente de novo."
+    if isinstance(exc, anthropic.APIStatusError):
+        if exc.status_code == 402 or "credit" in str(exc).lower():
+            return "Sem créditos na conta da API do Claude. Adicione créditos em console.anthropic.com."
+        return f"Erro da API do Claude ({exc.status_code}): {exc.message}"[:1000]
     msg = str(exc)
     low = msg.lower()
     if "sign in to confirm" in low or "http error 403" in low:
@@ -106,7 +132,7 @@ def run_step(
     if video is None:
         raise ValueError(f"O job '{job_type}' exige um vídeo.")
     if job_type not in STATUS_DURING:
-        raise ValueError(f"Tipo de job não suportado na Fase 1: {job_type}")
+        raise ValueError(f"Tipo de job não suportado: {job_type}")
 
     _set_status(session, video, STATUS_DURING[job_type])
     try:
@@ -115,9 +141,12 @@ def run_step(
             if info:
                 youtube.apply_metadata(video, info)
             summary = "Download concluído"
-        else:
+        elif job_type == JobType.transcribe:
             transcript = transcriber.transcribe(session, video, force, on_progress, should_cancel)
             summary = f"Transcrição concluída ({transcript.processing_s or 0:.0f} s de processamento)"
+        else:
+            analysis = extractor.analyze(session, video, force, on_progress, should_cancel)
+            summary = f"Análise concluída (US$ {analysis.cost_usd:.3f}, {analysis.duration_s or 0:.0f} s)"
     except JobCanceled:
         session.rollback()
         _set_status(session, video, STATUS_BEFORE[job_type])

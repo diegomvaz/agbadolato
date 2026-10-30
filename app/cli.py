@@ -83,6 +83,68 @@ def transcribe(youtube_id: str, force: bool = typer.Option(False, "--force", hel
     _run(JobType.transcribe, youtube_id, force)
 
 
+@cli.command()
+def analyze(youtube_id: str, force: bool = typer.Option(False, "--force", help="Analisar de novo (chama a API)")) -> None:
+    """Analisa a transcrição com o Claude e mostra as sugestões e o custo."""
+    _run(JobType.analyze, youtube_id, force)
+    with new_session() as session:
+        video = session.exec(select(Video).where(Video.youtube_id == youtube_id)).one()
+        _print_analysis(session, video)
+
+
+def _print_analysis(session, video: Video) -> None:
+    import json
+    from itertools import groupby
+
+    from app.models import Analysis, Suggestion, SuggestionKind
+
+    analysis = session.exec(
+        select(Analysis).where(Analysis.video_id == video.id).order_by(Analysis.id.desc())
+    ).first()
+    saved = json.loads(open(analysis.json_path, encoding="utf-8").read())
+    suggestions = session.exec(
+        select(Suggestion).where(Suggestion.analysis_id == analysis.id).order_by(Suggestion.group_key, Suggestion.id)
+    ).all()
+
+    typer.secho(f"\n{video.title}", bold=True)
+    typer.echo(saved["output"]["summary"])
+    for group_key, items in groupby(suggestions, key=lambda s: s.group_key):
+        items = list(items)
+        head = next((s for s in items if s.kind in (SuggestionKind.new_car, SuggestionKind.car_update)), None)
+        typer.secho(f"\n[{group_key}]", fg=typer.colors.CYAN, bold=True, nl=False)
+        if head is not None:
+            ident = head.payload.get("identification") or head.payload.get("changes") or {}
+            typer.echo(f" {' '.join(str(v) for v in ident.values() if v)}  (vínculo {head.link_confidence:.2f}: {head.link_reason})")
+        else:
+            typer.echo("")
+        for s in items:
+            if s.kind == SuggestionKind.alias:
+                typer.echo(f'  alias: "{s.payload["alias"]}"')
+            elif s.kind == SuggestionKind.event:
+                p = s.payload
+                extra = "".join(
+                    f" → {k}: {p[k]}" for k in ("new_status", "new_warehouse") if p.get(k)
+                )
+                mm, ss = divmod(s.timestamp_s or 0, 60)
+                typer.echo(f"  [{mm:02d}:{ss:02d}] {p['type']}: {p['description']}{extra}")
+                typer.secho(f'          "{s.quote}"', dim=True)
+            elif s.kind in (SuggestionKind.new_warehouse, SuggestionKind.new_person):
+                role = f" ({s.payload['role']})" if s.payload.get("role") else ""
+                typer.echo(f"  {s.payload['name']}{role}")
+    if saved.get("discarded"):
+        typer.secho(f"\nDescartados por citação inexistente: {len(saved['discarded'])}", fg=typer.colors.YELLOW)
+        for d in saved["discarded"]:
+            typer.echo(f'  t={d["timestamp_s"]} {d["item"]} — "{d["quote"]}"')
+    u = saved["usage"]
+    typer.secho(
+        f"\nModelo {analysis.served_by_model} · effort {analysis.effort} · {analysis.duration_s:.0f} s · "
+        f"tokens: entrada {u['input_tokens']}, saída {u['output_tokens']}, "
+        f"cache lido {u['cache_read_tokens']}, cache gravado {u['cache_write_tokens']} · "
+        f"custo US$ {analysis.cost_usd:.4f}",
+        fg=typer.colors.GREEN,
+    )
+
+
 @cli.command("apply-corrections")
 def apply_corrections_cmd(
     youtube_id: str | None = typer.Option(None, "--youtube-id", help="Só este vídeo"),
