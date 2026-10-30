@@ -5,6 +5,7 @@ ou por edição manual. As funções desta camada não fazem commit; quem chama 
 exceto as operações de alto nível (approve_video, reject_analysis, relink_group, merge_cars).
 """
 
+import shutil
 import unicodedata
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -30,6 +31,7 @@ from app.models import (
     Warehouse,
     now,
 )
+from app.services import paths
 
 CAR_FIELDS = ("make", "model", "version", "year", "color", "nickname", "plate")
 
@@ -515,9 +517,17 @@ def merge_cars(session: Session, keep: Car, remove: Car) -> None:
     """Junta duas fichas duplicadas: aliases, eventos e sugestões vão para `keep`."""
     if keep.id == remove.id:
         raise ReviewError("Escolha dois carros diferentes.")
-    for k in (*CAR_FIELDS, "chassis", "notes", "cover_photo"):
+    for k in (*CAR_FIELDS, "chassis", "notes"):
         if getattr(keep, k) in (None, "") and getattr(remove, k) not in (None, ""):
             setattr(keep, k, getattr(remove, k))
+    if not keep.cover_photo and remove.cover_photo:
+        # a foto fica na pasta do carro removido: copia para a pasta do que fica
+        source = paths.car_dir(remove.id) / remove.cover_photo
+        if source.exists():
+            target = paths.car_dir(keep.id) / remove.cover_photo
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+            keep.cover_photo = remove.cover_photo
     keep_aliases = {normalize(a.alias) for a in session.exec(select(CarAlias).where(CarAlias.car_id == keep.id))}
     for a in session.exec(select(CarAlias).where(CarAlias.car_id == remove.id)).all():
         if normalize(a.alias) in keep_aliases:

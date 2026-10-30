@@ -120,7 +120,7 @@
           <option value="">status: sem mudança</option>
           {% for s in car_statuses %}<option value="{{ s }}" {{ 'selected' if p.new_status == s }}>→ {{ CAR_STATUS_LABELS[s] }}</option>{% endfor %}
         </select>
-        <input class="input py-0.5 text-xs w-40" name="new_warehouse" list="warehouse-names" placeholder="galpão: sem mudança"
+        <input class="input py-0.5 text-xs w-40" name="new_warehouse" list="warehouse-names" placeholder="local: sem mudança"
                value="{{ p.new_warehouse or '' }}" hx-post="/suggestions/{{ e.id }}/edit" hx-trigger="change" hx-swap="none">
         <button class="ml-auto text-xs {{ 'link' if e.state == 'rejected' else 'text-red-700 hover:underline' }}"
                 hx-post="/suggestions/{{ e.id }}/state" hx-vals='{{ {"state": "pending" if e.state == "rejected" else "rejected"}|tojson }}'

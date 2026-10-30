@@ -33,6 +33,11 @@ def transcript_paths(youtube_id: str) -> TranscriptPaths:
     return TranscriptPaths(d / "transcript.json", d / "transcript.txt", d / "transcript.srt")
 
 
+def car_dir(car_id: int) -> Path:
+    """Fotos de um carro do catálogo: <MEDIA_DIR>/cars/<car_id>/."""
+    return get_settings().media_dir / "cars" / str(car_id)
+
+
 def atomic_write_text(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")

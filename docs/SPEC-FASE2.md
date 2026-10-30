@@ -392,3 +392,19 @@ O `apply-corrections` reescreve `transcript.json`, `.txt` e `.srt` e os `Transcr
 - [ ] "Processar selecionados" em 3 vídeos novos baixa, transcreve e analisa, com transcrição e análise rodando em paralelo, e os vídeos aparecem em `/review`.
 - [ ] Rodar `analyze` sem `--force` num vídeo já analisado não chama a API.
 - [ ] Uma falha da API deixa o job `failed` com mensagem em pt-BR, e "Tentar de novo" funciona.
+
+---
+
+## 13. Decisões da implementação
+
+O que mudou ou foi detalhado em relação ao texto acima durante a implementação (29 e 30/10/2026):
+
+- **Effort `medium`** em vez de `high`. Nos testes do marco 2, o `high` custou US$ 0,48 num vídeo de 31 min e o `medium` US$ 0,29 num de 33 min, com a mesma qualidade de vínculos. O canal inteiro deve custar uns US$ 600.
+- **Resposta gravada antes de tudo.** O `analysis.json` é gravado assim que a resposta do Claude chega, antes da conversão em sugestões. Se algo falhar depois, uma nova tentativa reaproveita o arquivo e não paga a API de novo.
+- **Vínculo como `car_update`.** Cada carro vinculado a um carro existente ou pendente gera um `car_update`, mesmo sem campos novos. É ele que leva o `link_confidence` e o `link_reason` que a revisão mostra.
+- **Aprovar um vídeo também aprova os carros pendentes que ele cita.** Se o vídeo B aponta para um carro novo proposto no vídeo A, aprovar B cria esse carro, a partir da identificação proposta em A. As sugestões restantes de A passam a apontar para o carro criado.
+- **Status preservado.** Um passo pulado (o arquivo já existia e não houve `force`) nunca faz o vídeo voltar no pipeline. Por exemplo, "baixar de novo" num vídeo revisado mantém o status "revisado". Reanalisar um vídeo já revisado é bloqueado, porque duplicaria eventos.
+- **Rotas divididas:** `app/main.py` só cria o app. As rotas ficam em `app/routes/{videos,queue,review,catalog}.py`, e as peças comuns em `app/web.py`.
+- **Fotos:** os frames são extraídos **sob demanda**, quando a imagem é pedida, e ficam em cache em `<MEDIA_DIR>/cars/<id>/frames/`. Para cada evento, o app oferece três frames: no momento da citação e 2 s e 5 s depois. Sem foto escolhida, o carro usa a thumbnail do vídeo mais recente em que aparece. Na mesclagem, a foto do carro removido é copiada para a pasta do que fica.
+- **"Galpão" virou "local" (prompt `2026-10-30.2`).** O lugar onde um carro está varia muito: galpões, o sítio/museu da coleção (que tem galpões dentro), garagens e oficinas, próprias ou de terceiros. A tabela continua `Warehouse` no código, mas a interface mostra **Locais**. O prompt aceita qualquer lugar onde um carro da coleção esteja, e um galpão dentro do sítio/museu leva isso no nome ("Museu – galpão 2"). Só ficam de fora lugares citados sem nenhum carro lá.
+- **Testes sem tocar no catálogo real:** cada marco foi testado numa cópia do banco, feita com a API de backup do SQLite, para respeitar a regra 1. Os testes de API custaram uns US$ 1,15 no total.

@@ -24,7 +24,7 @@ Cada vídeo comenta de 5 a 10 carros e traz a atualização de cada um. Com tant
 4. **Transcrever** o áudio (português) com timestamps e salvar em disco e no banco.
 5. Visualizar a transcrição com timestamps clicáveis (link para `youtube.com/watch?v=<id>&t=<s>`).
 
-### Fase 2 — Catálogo com IA (escopo atual; ver [docs/SPEC-FASE2.md](docs/SPEC-FASE2.md))
+### Fase 2 — Catálogo com IA (concluída; ver [docs/SPEC-FASE2.md](docs/SPEC-FASE2.md))
 1. Enviar cada transcrição ao Claude (`claude-opus-5-5`), junto com o **catálogo atual** (carros + aliases + carros novos ainda pendentes).
 2. O Claude devolve um JSON estruturado com as menções: carro existente (por id) ou proposta de carro novo, eventos e mudanças de status/galpão.
 3. As sugestões vão para uma **fila de revisão humana por vídeo** (aprovar / editar / vincular / mesclar) antes de entrar no catálogo.
@@ -47,7 +47,7 @@ O status e o galpão de um carro são **derivados** (`catalog.recompute_car_stat
 
 Jobs rodam em um **worker em background com fila**, com duas pistas de **um job por vez** cada: mídia (`sync`, `download`, `transcribe`, que usam a GPU única) e IA (`analyze`, que só chama a API).
 
-## Estrutura de pastas (planejada)
+## Estrutura de pastas
 
 ```
 agbadolato/
@@ -59,19 +59,20 @@ agbadolato/
     routes/             # videos.py, queue.py (fila/worker), review.py, catalog.py
     config.py           # settings lidas do .env
     db.py, models.py
-    jobs.py             # enqueue / cancel / retry
-    services/           # paths.py, youtube.py, downloader.py, transcriber.py, checks.py, (fase 2) extractor.py
-    worker.py           # fila de jobs (processo separado)
-    cli.py              # Typer: init-db, doctor, sync, download, transcribe, worker
+    jobs.py             # enqueue / cancel / retry / pipeline / passos (run_step)
+    services/           # paths, youtube, downloader, transcriber, checks, claude, extractor, catalog, frames
+    worker.py           # fila de jobs (processo separado, pistas de mídia e de IA)
+    cli.py              # Typer: init-db, doctor, sync, download, transcribe, analyze, apply-corrections, worker
     templates/, static/
+  corrections.txt       # correções aplicadas às transcrições (Dato -> Dart…)
   data/app.db           # SQLite (fora do git)
-  docs/SPEC-FASE1.md    # especificação da Fase 1
+  docs/SPEC-FASE1.md, docs/SPEC-FASE2.md
 ```
 
 ### Armazenamento de mídia
 
 A mídia fica em `MEDIA_DIR` (definido no `.env`). **Ele deve ficar fora do OneDrive**, porque os vídeos ocupam muitos GB.
-Hoje `MEDIA_DIR` aponta para a própria pasta do projeto (`C:\Users\marti\Documents\agbadolato`), que não é sincronizada; a pasta `videos/` está no `.gitignore`.
+Hoje `MEDIA_DIR` aponta para a própria pasta do projeto (`C:\Users\marti\Documents\agbadolato`), que não é sincronizada; as pastas `videos/` e `cars/` estão no `.gitignore`.
 
 ```
 <MEDIA_DIR>/videos/<youtube_id>/
@@ -81,6 +82,8 @@ Hoje `MEDIA_DIR` aponta para a própria pasta do projeto (`C:\Users\marti\Docume
   transcript.json   # [{start, end, text}, ...]
   transcript.txt
   transcript.srt
+  analysis.json     # resposta do Claude + usage + custo (gravada assim que chega)
+<MEDIA_DIR>/cars/<car_id>/frames/<youtube_id>_<t>.jpg   # frames para a foto principal (cache local)
 ```
 
 ## Modelo de dados
@@ -97,7 +100,7 @@ Status do vídeo: `discovered → selected → downloading → downloaded → tr
 **Fase 2** (detalhes em [docs/SPEC-FASE2.md](docs/SPEC-FASE2.md), seção 3)
 - `Car`: marca, modelo, versão, ano, cor, apelido, placa/chassi (se citados), foto principal; `status`, `warehouse_id` e `state_as_of` são **derivados** dos eventos
 - `CarAlias`: formas como o Alexandre se refere ao carro ("o Opala preto", "o Galaxie do vovô")
-- `Warehouse`: galpão
+- `Warehouse`: **local** onde o carro está — galpão, o sítio/museu da coleção (que tem galpões dentro), garagem, oficina própria ou de terceiros (na interface: "Locais")
 - `Person`: funcionário, mecânico, despachante…
 - `CarEvent`: car_id, video_id, **event_date (data do vídeo)**, timestamp (s), tipo, descrição, **citação literal**, confiança, novo status/galpão; `CarEventPerson` liga pessoas aos eventos
 - `Analysis`: uma por execução do Claude (modelo, versão do prompt, tokens, custo)
@@ -154,9 +157,9 @@ Status do vídeo: `discovered → selected → downloading → downloaded → tr
 ## Próximo passo
 
 A Fase 1 está implementada conforme [docs/SPEC-FASE1.md](docs/SPEC-FASE1.md) (veja a seção "Decisões da implementação" no fim da spec).
-A Fase 2 está especificada em [docs/SPEC-FASE2.md](docs/SPEC-FASE2.md).
-Próximo passo: **implementar a Fase 2 seguindo os marcos da seção 11 da spec**, um marco por vez, começando pelo `apply-corrections`.
-Antes do marco 2, preencher `ANTHROPIC_API_KEY` no `.env`.
+A Fase 2 está implementada conforme [docs/SPEC-FASE2.md](docs/SPEC-FASE2.md) (veja "Decisões da implementação" no fim da spec).
+Próximo passo: rodar em volume (processar e revisar lotes de vídeos, do mais antigo ao mais novo), acompanhar o custo médio
+por vídeo na tela Revisão e ajustar o prompt (`extractor.SYSTEM_PROMPT`, aumentando `PROMPT_VERSION`) conforme os erros da revisão.
 
 ## Armadilhas conhecidas
 

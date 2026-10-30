@@ -28,11 +28,11 @@
     </select>
   </label>
   <label class="flex flex-col text-xs text-stone-600 gap-1">
-    Galpão
+    Local
     <select class="input" name="warehouse">
       <option value="">Todos</option>
       {% for w in warehouses %}<option value="{{ w.id }}">{{ w.name }}</option>{% endfor %}
-      <option value="none">Sem galpão conhecido</option>
+      <option value="none">Sem local conhecido</option>
     </select>
   </label>
   <label class="flex flex-col text-xs text-stone-600 gap-1">

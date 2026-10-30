@@ -1,0 +1,27 @@
+{% if not groups %}
+<p class="text-sm text-stone-500">Este carro ainda não tem eventos; não há momentos de vídeo para escolher.</p>
+{% endif %}
+<div class="space-y-3">
+  {% for g in groups %}
+  <div>
+    <div class="text-xs text-stone-500 mb-1">
+      {{ g.video.published_at|date }} · {{ EVENT_TYPE_LABELS[g.event.type] }} · {{ g.event.description }}
+    </div>
+    {% if g.available %}
+    <div class="grid grid-cols-3 gap-2">
+      {% for t in g.times %}
+      {% set name = g.video.youtube_id ~ '_' ~ t ~ '.jpg' %}
+      <button class="relative group rounded overflow-hidden ring-amber-500 hover:ring-4 {{ 'ring-4' if car.cover_photo == 'frames/' ~ name }}"
+              hx-post="/cars/{{ car.id }}/cover" hx-vals='{{ {"frame": name}|tojson }}' title="Usar como foto principal">
+        <img src="/cars/{{ car.id }}/frame/{{ name }}" alt="[{{ t|duration }}]" loading="lazy"
+             class="w-full aspect-video object-cover bg-stone-200" onerror="this.closest('button').remove()">
+        <span class="absolute bottom-1 left-1 badge bg-black/60 text-white">{{ t|duration }}</span>
+      </button>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="text-xs text-stone-400">O vídeo não está baixado neste computador; não dá para extrair frames.</p>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>

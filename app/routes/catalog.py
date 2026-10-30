@@ -1,4 +1,4 @@
-"""Catálogo: carros (galeria/tabela), ficha com linha do tempo, galpões e pessoas (marco 6)."""
+"""Catálogo: carros (galeria/tabela), ficha com linha do tempo, locais e pessoas (marco 6)."""
 
 from collections import defaultdict
 from dataclasses import dataclass
@@ -6,11 +6,11 @@ from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Form, Request
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from sqlmodel import Session, func, select
 
 from app.models import Car, CarAlias, CarEvent, CarEventPerson, CarStatus, Person, Video, Warehouse, now
-from app.services import catalog
+from app.services import catalog, frames
 from app.web import SessionDep, flash, not_found, templates
 
 router = APIRouter()
@@ -41,7 +41,7 @@ class CarRow:
 
 
 def _car_rows(session: Session, cars: list[Car]) -> list[CarRow]:
-    """Dados de exibição: galpão, nº de eventos, data da última atualização e imagem."""
+    """Dados de exibição: local, nº de eventos, data da última atualização e imagem."""
     if not cars:
         return []
     ids = [c.id for c in cars]
@@ -297,7 +297,58 @@ def merge(request: Request, session: SessionDep, car_id: int, other_id: Annotate
     return Response(headers={"HX-Refresh": "true"})
 
 
-# ---------- galpões ----------
+# ---------- fotos (frames do vídeo local) ----------
+
+
+@router.get("/cars/{car_id}/frames", response_class=HTMLResponse)
+def car_frames(request: Request, session: SessionDep, car_id: int):
+    """Grade de frames candidatos; as imagens são extraídas sob demanda por car_frame."""
+    car = _get_car(session, car_id)
+    if car is None:
+        return not_found(request)
+    return templates.TemplateResponse(
+        request, "partials/car_frames.html", {"car": car, "groups": frames.candidates(session, car)}
+    )
+
+
+@router.get("/cars/{car_id}/frame/{name}")
+def car_frame(request: Request, session: SessionDep, car_id: int, name: str):
+    match = frames.FRAME_NAME.match(name)
+    if match is None or _get_car(session, car_id) is None:
+        return not_found(request)
+    path = frames.extract_frame(car_id, match["yid"], int(match["t"]))
+    if path is None:
+        return not_found(request)
+    return FileResponse(path, media_type="image/jpeg")
+
+
+@router.post("/cars/{car_id}/cover", response_class=HTMLResponse)
+def car_cover(request: Request, session: SessionDep, car_id: int, frame: Annotated[str, Form()] = ""):
+    car = _get_car(session, car_id)
+    if car is None:
+        return not_found(request)
+    if frame:
+        match = frames.FRAME_NAME.match(frame)
+        if match is None or frames.extract_frame(car_id, match["yid"], int(match["t"])) is None:
+            return flash(request, "Não foi possível extrair este frame do vídeo.", "error")
+        car.cover_photo = f"frames/{frame}"
+    else:
+        car.cover_photo = None  # volta a usar a thumbnail do vídeo mais recente
+    car.updated_at = now()
+    session.add(car)
+    session.commit()
+    return Response(headers={"HX-Refresh": "true"})
+
+
+@router.get("/media/cars/{car_id}/{relative:path}")
+def car_media(request: Request, car_id: int, relative: str):
+    path = frames.media_file(car_id, relative)
+    if path is None:
+        return not_found(request)
+    return FileResponse(path)
+
+
+# ---------- locais (galpões, museu, oficinas…) ----------
 
 
 @router.get("/warehouses", response_class=HTMLResponse)
@@ -352,11 +403,11 @@ def warehouse_edit(
     name = name.strip()
     clash = session.exec(select(Warehouse).where(Warehouse.name == name, Warehouse.id != warehouse.id)).first()
     if not name or clash:
-        return flash(request, "Nome vazio ou já usado por outro galpão.", "error")
+        return flash(request, "Nome vazio ou já usado por outro local.", "error")
     warehouse.name, warehouse.notes = name, notes.strip() or None
     session.add(warehouse)
     session.commit()
-    return flash(request, "Galpão salvo.")
+    return flash(request, "Local salvo.")
 
 
 # ---------- pessoas ----------

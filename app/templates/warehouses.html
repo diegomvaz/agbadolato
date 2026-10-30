@@ -1,8 +1,8 @@
 {% extends "base.html" %}
-{% block title %}Galpões — Coleção AG Badolato{% endblock %}
+{% block title %}Locais — Coleção AG Badolato{% endblock %}
 {% block content %}
-<h1 class="text-2xl font-semibold mb-1">Galpões</h1>
-<p class="text-sm text-stone-500 mb-4">Onde cada carro está hoje, pelo evento mais recente de cada um.</p>
+<h1 class="text-2xl font-semibold mb-1">Locais</h1>
+<p class="text-sm text-stone-500 mb-4">Onde cada carro está hoje (galpões, museu, oficinas…), pelo evento mais recente de cada um.</p>
 
 <div class="space-y-4">
   {% for w in warehouses %}
@@ -31,7 +31,7 @@
   {% set unknown = by_warehouse.get(None, []) %}
   <section class="card p-4">
     <div class="flex items-center gap-2 mb-2">
-      <span class="text-lg font-semibold text-stone-600">Sem galpão conhecido</span>
+      <span class="text-lg font-semibold text-stone-600">Sem local conhecido</span>
       <span class="text-sm text-stone-500">{{ unknown|length }} carro(s)</span>
     </div>
     <div class="flex flex-wrap gap-2">

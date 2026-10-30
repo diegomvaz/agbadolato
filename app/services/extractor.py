@@ -1,4 +1,4 @@
-"""Análise de uma transcrição com o Claude: menções a carros, eventos, galpões e pessoas.
+"""Análise de uma transcrição com o Claude: menções a carros, eventos, locais e pessoas.
 
 Nada aqui grava no catálogo. O resultado vira `Suggestion`s que passam pela revisão humana.
 """
@@ -34,7 +34,7 @@ from app.services import CancelFn, JobCanceled, ProgressFn, paths
 from app.services.catalog import car_display_name, normalize, states_before
 from app.services.claude import get_client
 
-PROMPT_VERSION = "2026-10-29.1"
+PROMPT_VERSION = "2026-10-30.2"  # .2: "local" é qualquer lugar onde o carro está (galpão, museu, oficina…)
 MAX_TOKENS = 64000
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 QUOTE_WINDOW = 2  # trechos de tolerância entre o timestamp informado e onde a citação aparece
@@ -66,7 +66,7 @@ class MentionEvent(BaseModel):
     quote: str = Field(description="Trecho copiado literalmente da transcrição, sem os marcadores [t=]")
     confidence: float = Field(description="0 a 1")
     new_status: CarStatus | None
-    new_warehouse: str | None = Field(description="Nome do galpão para onde o carro foi ou onde está")
+    new_warehouse: str | None = Field(description="Nome do local para onde o carro foi ou onde está")
     people: list[str] = Field(description="Nomes das pessoas envolvidas neste evento")
 
 
@@ -98,7 +98,7 @@ class AnalysisOutput(BaseModel):
 SYSTEM_PROMPT = """\
 Você analisa transcrições dos vlogs do canal do Alexandre Badolato (youtube.com/agbadolato), \
 colecionador de carros antigos. Nos vídeos ele mostra o dia a dia da coleção: mecânica, restauração, \
-manutenção, documentação, funcionários e os galpões onde os carros ficam. Cada vídeo costuma \
+manutenção, documentação, funcionários e os lugares onde os carros ficam (galpões, o sítio/museu, oficinas). Cada vídeo costuma \
 atualizar a situação de 5 a 10 carros.
 
 Seu trabalho é transformar a transcrição em dados para um catálogo da coleção. Uma pessoa vai revisar \
@@ -111,13 +111,18 @@ citados só de passagem, sem nenhuma informação, e carros que não são da col
 terceiros, da rua, de comparação).
 - **events**: um evento para cada atualização distinta sobre o carro. Use `note` para observações \
 que não se encaixam nos outros tipos.
-- **warehouses**: galpões citados (pelo nome que ele usa, ex.: "galpão 2", "galpão novo").
+- **warehouses** (locais): qualquer lugar onde um carro da coleção está guardado ou está no momento: \
+galpões, o sítio/museu da coleção, garagens, oficinas (próprias ou de terceiros, como funilaria e \
+retífica), escritório etc. Use o nome que ele usa ("galpão 2", "museu", "funilaria do Davi"). Quando \
+ele disser que é um galpão dentro do sítio/museu, deixe isso no nome ("Museu – galpão 2"). Não inclua \
+lugares citados sem nenhum carro da coleção lá (eventos, lojas, casas visitadas).
+- `new_warehouse` de um evento é o local para onde o carro foi ou onde ele está agora, pela mesma regra.
 - **people**: pessoas que trabalham na coleção ou prestam serviço (mecânicos, funileiros, \
 despachantes, funcionários), com o papel quando for dito.
 
 ## Como escolher `ref`
 - `car:N` quando o carro já está no catálogo. Compare marca, modelo, versão, ano, cor, apelido, \
-aliases e o contexto (galpão, estado anterior).
+aliases e o contexto (local, estado anterior).
 - `pending:N` quando é um carro novo já proposto em outro vídeo e ainda não revisado.
 - `new:1`, `new:2`… para carros que não estão em nenhuma das listas (um número por carro).
 - Na dúvida entre um carro existente e um carro novo, **vincule ao existente com link_confidence \
@@ -136,7 +141,7 @@ null. Não deduza ano, cor ou versão.
 `description` e `aliases`, mas mantenha a `quote` exatamente como está na transcrição.
 5. `new_status` só quando o vídeo indica claramente a situação do carro (ex.: "ficou pronto" → \
 restored; "entrou na funilaria" → in_restoration; "está à venda" → for_sale). `new_warehouse` só \
-quando ele diz onde o carro está ou para onde foi.
+quando ele diz em que local o carro está ou para onde foi.
 6. Escreva `summary`, `description` e `link_reason` em português do Brasil.
 
 ## Status do carro (`new_status`)
@@ -155,7 +160,7 @@ quando ele diz onde o carro está ou para onde foi.
 - restoration: etapa de restauração (funilaria, pintura, tapeçaria, motor refeito)
 - problem: problema ou defeito encontrado
 - part_replacement: troca ou compra de peça
-- warehouse_move: mudança de galpão
+- warehouse_move: mudança de local (galpão, museu, oficina…)
 - documentation: documentação (despachante, transferência, usucapião, placa preta)
 - acquisition: compra ou chegada à coleção
 - sale: venda ou saída da coleção
@@ -168,12 +173,12 @@ class CatalogContext:
     text: str
     car_ids: set[int]
     pending_ids: set[int]
-    warehouses: dict[str, Warehouse]  # nome normalizado -> galpão
+    warehouses: dict[str, Warehouse]  # nome normalizado -> local
     people: dict[str, Person]
 
 
 def build_catalog_context(session: Session, video: Video) -> CatalogContext:
-    """Carros aprovados (estado na data do vídeo), carros novos pendentes, galpões e pessoas."""
+    """Carros aprovados (estado na data do vídeo), carros novos pendentes, locais e pessoas."""
     video_date = video.published_at.date() if video.published_at else None
     states = states_before(session, video_date)
     warehouses = session.exec(select(Warehouse).order_by(Warehouse.id)).all()
@@ -197,7 +202,7 @@ def build_catalog_context(session: Session, video: Video) -> CatalogContext:
         if state:
             parts.append(f"status: {state.status}")
             if state.warehouse_id:
-                parts.append(f"galpão: {warehouse_names.get(state.warehouse_id)}")
+                parts.append(f"local: {warehouse_names.get(state.warehouse_id)}")
         lines.append(" | ".join(parts))
     if not cars:
         lines.append("(catálogo vazio)")
@@ -238,7 +243,7 @@ def build_catalog_context(session: Session, video: Video) -> CatalogContext:
     if not pending:
         lines.append("(nenhum)")
 
-    lines.append("\n## Galpões conhecidos")
+    lines.append("\n## Locais conhecidos")
     lines.append(", ".join(w.name for w in warehouses) or "(nenhum)")
     lines.append("\n## Pessoas conhecidas")
     lines.append(", ".join(f"{p.name} ({p.role})" if p.role else p.name for p in people) or "(nenhuma)")

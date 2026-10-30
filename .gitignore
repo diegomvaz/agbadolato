@@ -1,6 +1,7 @@
 .env
 data/
 videos/
+cars/
 .venv/
 __pycache__/
 *.pyc

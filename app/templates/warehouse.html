@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ warehouse.name }} — Coleção AG Badolato{% endblock %}
 {% block content %}
-<a href="/warehouses" class="link text-sm">← Galpões</a>
+<a href="/warehouses" class="link text-sm">← Locais</a>
 
 <div class="grid lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-6 mt-3">
   <section class="space-y-4">
@@ -28,7 +28,7 @@
   </section>
   <aside>
     <form class="card p-4 space-y-2" hx-post="/warehouses/{{ warehouse.id }}/edit" hx-target="#flash">
-      <h2 class="font-semibold">Dados do galpão</h2>
+      <h2 class="font-semibold">Dados do local</h2>
       <label class="flex flex-col text-xs text-stone-500 gap-0.5">Nome<input class="input" name="name" value="{{ warehouse.name }}" required></label>
       <label class="flex flex-col text-xs text-stone-500 gap-0.5">Observações<textarea class="input" name="notes" rows="3">{{ warehouse.notes or '' }}</textarea></label>
       <button class="btn btn-primary">Salvar</button>

@@ -42,6 +42,9 @@
             {% if v.status in ('discovered', 'error') and not job %}
             <button class="btn btn-secondary btn-sm" hx-post="/videos/{{ v.youtube_id }}/download" hx-target="#flash">Processar</button>
             {% endif %}
+            {% if v.status == 'analyzed' %}
+            <a href="/review/{{ v.youtube_id }}" class="btn btn-primary btn-sm">Revisar</a>
+            {% endif %}
             <a href="/videos/{{ v.youtube_id }}" class="btn btn-secondary btn-sm">Ver</a>
           </td>
         </tr>

@@ -32,7 +32,7 @@
     <div class="card p-4 space-y-2">
       <p class="text-sm text-stone-600">
         Ao aprovar, tudo o que <strong>não foi rejeitado</strong> entra no catálogo: {{ groups|rejectattr('rejected')|list|length }}
-        carro(s) e os eventos, aliases, galpões e pessoas.
+        carro(s) e os eventos, aliases, locais e pessoas.
       </p>
       <div class="flex flex-wrap gap-2">
         <button class="btn btn-primary" hx-post="/review/{{ video.youtube_id }}/approve" hx-target="#flash"
@@ -46,7 +46,7 @@
     {% endif %}
   </aside>
 
-  {# coluna direita: carros, galpões e pessoas #}
+  {# coluna direita: carros, locais e pessoas #}
   <section>
     <h2 class="text-lg font-semibold mb-3">Carros ({{ groups|length }})</h2>
     {% for g in groups %}
@@ -58,7 +58,7 @@
     {% if warehouse_items or person_items %}
     <div class="grid md:grid-cols-2 gap-4 mt-6">
       <div class="card p-4">
-        <h3 class="font-semibold mb-2">Galpões novos</h3>
+        <h3 class="font-semibold mb-2">Locais novos</h3>
         {% for item in warehouse_items %}{% include "partials/review_named_item.html" %}{% else %}<p class="text-sm text-stone-500">Nenhum.</p>{% endfor %}
       </div>
       <div class="card p-4">

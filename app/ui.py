@@ -61,7 +61,7 @@ EVENT_TYPE_LABELS = {
     EventType.restoration: "Restauração",
     EventType.problem: "Problema",
     EventType.part_replacement: "Troca de peça",
-    EventType.warehouse_move: "Mudança de galpão",
+    EventType.warehouse_move: "Mudança de local",
     EventType.documentation: "Documentação",
     EventType.acquisition: "Compra/chegada",
     EventType.sale: "Venda/saída",

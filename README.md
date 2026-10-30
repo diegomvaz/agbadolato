@@ -23,11 +23,12 @@ funcionários e galpões. Cada vídeo traz atualizações de vários carros. Est
   - [x] Download (yt-dlp) e extração de áudio (ffmpeg)
   - [x] Transcrição com faster-whisper (pt, com timestamps)
   - [x] Visualização da transcrição
-- [ ] **Fase 2 — Catálogo com IA**
-  - [ ] Extração de carros e eventos com o Claude
-  - [ ] Fila de revisão (aprovar / editar / mesclar)
-  - [ ] Galeria, tabela e ficha do carro com linha do tempo
-  - [ ] Galpões e funcionários
+- [x] **Fase 2 — Catálogo com IA** ([especificação](docs/SPEC-FASE2.md))
+  - [x] Extração de carros e eventos com o Claude
+  - [x] Fila de revisão (aprovar / editar / mesclar)
+  - [x] Galeria, tabela e ficha do carro com linha do tempo
+  - [x] Galpões e funcionários
+  - [x] Foto principal a partir de frames do vídeo
 
 ## Stack
 
