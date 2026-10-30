@@ -3,18 +3,16 @@
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
-from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Form, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
 from sqlmodel import Session, func, select
 
-from app import jobs, ui
+from app import jobs
 from app.config import get_settings
-from app.db import get_session, init_db
+from app.db import init_db
 from app.models import (
     ACTIVE_JOB_STATUSES,
     Job,
@@ -26,14 +24,15 @@ from app.models import (
     VideoStatus,
     WorkerHeartbeat,
 )
+from app.routes import review
 from app.services import paths
+from app.web import APP_DIR, SessionDep, templates
+from app.web import flash as _flash
+from app.web import get_video as _get_video
+from app.web import not_found as _not_found
 
-APP_DIR = Path(__file__).parent
 PAGE_SIZE = 50
 WORKER_TIMEOUT_S = 15
-
-templates = Jinja2Templates(directory=APP_DIR / "templates")
-ui.register(templates.env)
 
 
 @asynccontextmanager
@@ -45,27 +44,10 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="Coleção AG Badolato", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=APP_DIR / "static"), name="static")
-
-SessionDep = Annotated[Session, Depends(get_session)]
+app.include_router(review.router)
 
 
 # ---------- auxiliares ----------
-
-
-def _flash(request: Request, message: str, kind: str = "ok", status_code: int = 200, **headers: str) -> HTMLResponse:
-    response = templates.TemplateResponse(
-        request, "partials/flash.html", {"message": message, "kind": kind}, status_code=status_code
-    )
-    response.headers.update(headers)
-    return response
-
-
-def _not_found(request: Request) -> HTMLResponse:
-    return templates.TemplateResponse(request, "404.html", {}, status_code=404)
-
-
-def _get_video(session: Session, youtube_id: str) -> Video | None:
-    return session.exec(select(Video).where(Video.youtube_id == youtube_id)).first()
 
 
 def _parse_date(value: str) -> date | None:

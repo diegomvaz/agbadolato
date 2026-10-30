@@ -73,6 +73,19 @@
     }
   });
 
+  // ---------- player da revisão: [mm:ss] leva o vídeo embutido até o trecho ----------
+  document.addEventListener("click", (e) => {
+    const link = e.target.closest("[data-seek]");
+    const player = document.getElementById("player");
+    if (!link || !player || e.ctrlKey || e.metaKey || e.shiftKey) return; // com Ctrl, abre no YouTube
+    e.preventDefault();
+    const send = (func, args = []) =>
+      player.contentWindow.postMessage(JSON.stringify({ event: "command", func, args }), "*");
+    send("seekTo", [Number(link.dataset.seek), true]);
+    send("playVideo");
+    player.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+
   // ---------- busca na transcrição ----------
   const search = document.getElementById("transcript-search");
   if (search) {

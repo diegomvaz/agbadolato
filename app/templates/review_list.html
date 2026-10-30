@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Revisão — Coleção AG Badolato{% endblock %}
+{% block content %}
+<div class="flex flex-wrap items-center gap-3 mb-4">
+  <h1 class="text-2xl font-semibold">Revisão</h1>
+  <span class="text-sm text-stone-500">
+    {{ videos|length }} vídeo(s) aguardando revisão ·
+    {{ n_analyses }} análise(s) feitas · total gasto US$ {{ '%.2f'|format(total_cost) }}
+    {% if n_analyses %}(média US$ {{ '%.2f'|format(total_cost / n_analyses) }} por vídeo){% endif %}
+  </span>
+  {% if videos %}<a href="/review/next" class="btn btn-primary ml-auto">Revisar o próximo →</a>{% endif %}
+</div>
+
+<p class="text-sm text-stone-600 mb-4">
+  Nada entra no catálogo sem passar por aqui. Abra um vídeo, corrija o que estiver errado e clique em
+  <strong>Aprovar vídeo</strong>. A fila vai do vídeo mais antigo ao mais novo.
+</p>
+
+<div class="card overflow-x-auto">
+  <table class="w-full text-sm">
+    <thead class="bg-stone-50 text-left text-xs uppercase text-stone-500">
+      <tr>
+        <th class="p-3 w-32"></th>
+        <th class="p-3">Vídeo</th>
+        <th class="p-3 whitespace-nowrap">Publicado</th>
+        <th class="p-3">Carros</th>
+        <th class="p-3">Eventos</th>
+        <th class="p-3">Custo</th>
+        <th class="p-3"></th>
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-stone-100">
+      {% for v in videos %}
+      {% set st = stats[v.id] %}
+      <tr class="hover:bg-amber-50/40">
+        <td class="p-3"><img src="{{ v.thumbnail_url }}" alt="" loading="lazy" class="w-28 aspect-video object-cover rounded"></td>
+        <td class="p-3"><a href="/review/{{ v.youtube_id }}" class="font-medium hover:text-amber-700">{{ v.title }}</a></td>
+        <td class="p-3 whitespace-nowrap">{{ v.published_at|date }}</td>
+        <td class="p-3 whitespace-nowrap">
+          {{ st.cars }}
+          {% if st.new %}<span class="badge bg-sky-100 text-sky-800">{{ st.new }} novo(s)</span>{% endif %}
+          {% if st.low %}<span class="badge bg-amber-100 text-amber-800">{{ st.low }} duvidoso(s)</span>{% endif %}
+        </td>
+        <td class="p-3">{{ st.events }}</td>
+        <td class="p-3 whitespace-nowrap">{% if analyses.get(v.id) %}US$ {{ '%.2f'|format(analyses[v.id].cost_usd) }}{% endif %}</td>
+        <td class="p-3 text-right"><a href="/review/{{ v.youtube_id }}" class="btn btn-secondary btn-sm">Revisar</a></td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7" class="p-8 text-center text-stone-500">Nenhum vídeo aguardando revisão.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

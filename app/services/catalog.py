@@ -357,6 +357,26 @@ def set_suggestion_state(session: Session, s: Suggestion, state: SuggestionState
     session.commit()
 
 
+def set_group_state(session: Session, video: Video, group_key: str, state: SuggestionState) -> None:
+    """"Ignorar este carro" (rejected) ou desfazer (pending) para todo o grupo."""
+    items = session.exec(
+        select(Suggestion).where(
+            Suggestion.video_id == video.id,
+            Suggestion.group_key == group_key,
+            Suggestion.state.in_((SuggestionState.pending, SuggestionState.rejected)),
+        )
+    ).all()
+    own_new = next((s for s in items if s.kind == SuggestionKind.new_car), None)
+    if own_new is not None:
+        set_suggestion_state(session, own_new, state)
+        return
+    for s in items:
+        s.state = state
+        s.reviewed_at = now() if state == SuggestionState.rejected else None
+        session.add(s)
+    session.commit()
+
+
 def update_payload(session: Session, s: Suggestion, changes: dict[str, Any], quote: str | None = None) -> None:
     """Edição do revisor antes da aprovação (tipo, descrição, campos do carro…)."""
     if s.state != SuggestionState.pending:

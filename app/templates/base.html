@@ -29,12 +29,17 @@
       <nav class="flex gap-4 text-sm">
         <a href="/" class="{{ 'text-amber-400 font-medium' if active_nav == 'videos' else 'hover:text-amber-300' }}">Vídeos</a>
         <a href="/jobs" class="{{ 'text-amber-400 font-medium' if active_nav == 'jobs' else 'hover:text-amber-300' }}">Fila</a>
+        <a href="/review" class="{{ 'text-amber-400 font-medium' if active_nav == 'review' else 'hover:text-amber-300' }}">
+          Revisão{% if review_count %} <span class="badge bg-violet-500 text-white">{{ review_count }}</span>{% endif %}
+        </a>
       </nav>
       <div class="ml-auto text-sm" hx-get="/partials/worker-status" hx-trigger="load, every 3s"></div>
     </div>
   </header>
 
-  <div id="flash" class="max-w-7xl mx-auto px-4"></div>
+  <div id="flash" class="max-w-7xl mx-auto px-4">
+    {% if request.query_params.get('ok') %}{% with message=request.query_params.get('ok'), kind='ok' %}{% include "partials/flash.html" %}{% endwith %}{% endif %}
+  </div>
 
   <main class="max-w-7xl mx-auto px-4 py-6">
     {% block content %}{% endblock %}

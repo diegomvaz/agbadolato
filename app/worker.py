@@ -12,7 +12,7 @@ from sqlmodel import select
 from app import jobs
 from app.config import get_settings
 from app.db import init_db, new_session
-from app.models import Job, JobStatus, JobType, Video, VideoStatus, WorkerHeartbeat, now
+from app.models import Job, JobStatus, JobType, Video, WorkerHeartbeat, now
 from app.services import JobCanceled
 
 log = logging.getLogger("worker")

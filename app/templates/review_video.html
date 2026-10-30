@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Revisão: {{ video.title }} — Coleção AG Badolato{% endblock %}
+{% block content %}
+<a href="/review" class="link text-sm">← Fila de revisão</a>
+
+<div class="grid lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-6 mt-3">
+  {# coluna esquerda: player e resumo #}
+  <aside class="lg:sticky lg:top-4 self-start space-y-3">
+    <div class="card overflow-hidden">
+      <iframe id="player" class="w-full aspect-video"
+              src="https://www.youtube.com/embed/{{ video.youtube_id }}?enablejsapi=1&rel=0"
+              title="{{ video.title }}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+    </div>
+    <div class="card p-4 space-y-2">
+      <h1 class="font-semibold">{{ video.title }}</h1>
+      <div class="text-sm text-stone-500">
+        Publicado em {{ video.published_at|date }} ·
+        <span class="badge {{ VIDEO_STATUS_COLORS[video.status] }}">{{ VIDEO_STATUS_LABELS[video.status] }}</span>
+      </div>
+      {% if summary %}<p class="text-sm text-stone-700">{{ summary }}</p>{% endif %}
+      <div class="text-xs text-stone-500">
+        {% if analysis %}
+        Análise: {{ analysis.served_by_model }} · effort {{ analysis.effort }} · US$ {{ '%.3f'|format(analysis.cost_usd) }} ·
+        {{ analysis.created_at|datetime }}
+        {% endif %}
+        · <a href="/videos/{{ video.youtube_id }}" class="link" target="_blank">ver transcrição</a>
+      </div>
+      <p class="text-xs text-stone-500">Clique num horário <span class="font-mono">[mm:ss]</span> para levar o player até o trecho.</p>
+    </div>
+
+    {% if can_approve %}
+    <div class="card p-4 space-y-2">
+      <p class="text-sm text-stone-600">
+        Ao aprovar, tudo o que <strong>não foi rejeitado</strong> entra no catálogo: {{ groups|rejectattr('rejected')|list|length }}
+        carro(s) e os eventos, aliases, galpões e pessoas.
+      </p>
+      <div class="flex flex-wrap gap-2">
+        <button class="btn btn-primary" hx-post="/review/{{ video.youtube_id }}/approve" hx-target="#flash"
+                hx-confirm="Aprovar este vídeo? As sugestões não rejeitadas entram no catálogo.">✓ Aprovar vídeo</button>
+        <button class="btn btn-danger" hx-post="/review/{{ video.youtube_id }}/reject"
+                hx-confirm="Descartar toda a análise deste vídeo? Ele volta para 'Transcrito' e pode ser analisado de novo.">Descartar análise</button>
+      </div>
+    </div>
+    {% elif video.status == 'reviewed' %}
+    <div class="card p-4 text-sm text-teal-800 bg-teal-50">Este vídeo já foi revisado e aprovado.</div>
+    {% endif %}
+  </aside>
+
+  {# coluna direita: carros, galpões e pessoas #}
+  <section>
+    <h2 class="text-lg font-semibold mb-3">Carros ({{ groups|length }})</h2>
+    {% for g in groups %}
+      {% include "partials/review_group.html" %}
+    {% else %}
+      <p class="text-sm text-stone-500 mb-4">Nenhum carro pendente neste vídeo.</p>
+    {% endfor %}
+
+    {% if warehouse_items or person_items %}
+    <div class="grid md:grid-cols-2 gap-4 mt-6">
+      <div class="card p-4">
+        <h3 class="font-semibold mb-2">Galpões novos</h3>
+        {% for item in warehouse_items %}{% include "partials/review_named_item.html" %}{% else %}<p class="text-sm text-stone-500">Nenhum.</p>{% endfor %}
+      </div>
+      <div class="card p-4">
+        <h3 class="font-semibold mb-2">Pessoas novas</h3>
+        {% for item in person_items %}{% include "partials/review_named_item.html" %}{% else %}<p class="text-sm text-stone-500">Nenhuma.</p>{% endfor %}
+      </div>
+    </div>
+    {% endif %}
+  </section>
+</div>
+
+<datalist id="warehouse-names">{% for w in warehouses %}<option value="{{ w }}">{% endfor %}</datalist>
+{% endblock %}

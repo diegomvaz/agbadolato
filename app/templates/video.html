@@ -21,6 +21,9 @@
 
     <div class="flex flex-wrap gap-2 mt-3">
       <a href="{{ video.url }}" target="_blank" rel="noopener" class="btn btn-secondary">▶ Abrir no YouTube</a>
+      {% if video.status in ('analyzed', 'reviewed') %}
+      <a href="/review/{{ video.youtube_id }}" class="btn btn-primary">{{ 'Revisar sugestões' if video.status == 'analyzed' else 'Ver revisão' }}</a>
+      {% endif %}
       {% if not current_job %}
         {% if video.status in ('discovered', 'selected', 'error') %}
         <button class="btn btn-primary" hx-post="/videos/{{ video.youtube_id }}/download">Baixar e transcrever</button>
