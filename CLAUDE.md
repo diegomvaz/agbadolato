@@ -17,18 +17,21 @@ Cada vídeo comenta de 5 a 10 carros e traz a atualização de cada um. Com tant
 
 ## Fases
 
-### Fase 1 — Coleta e transcrição (escopo atual)
+### Fase 1 — Coleta e transcrição (concluída)
 1. Ler o canal no YouTube e listar os vídeos (metadados, sem baixar).
 2. Na interface, **selecionar** os vídeos que serão analisados.
 3. **Baixar** o vídeo selecionado e salvar em disco.
 4. **Transcrever** o áudio (português) com timestamps e salvar em disco e no banco.
 5. Visualizar a transcrição com timestamps clicáveis (link para `youtube.com/watch?v=<id>&t=<s>`).
 
-### Fase 2 — Catálogo com IA (depois que a Fase 1 estiver consolidada)
-1. Enviar cada transcrição ao Claude, junto com o **catálogo atual** (carros + aliases).
+### Fase 2 — Catálogo com IA (escopo atual; ver [docs/SPEC-FASE2.md](docs/SPEC-FASE2.md))
+1. Enviar cada transcrição ao Claude (`claude-opus-5-5`), junto com o **catálogo atual** (carros + aliases + carros novos ainda pendentes).
 2. O Claude devolve um JSON estruturado com as menções: carro existente (por id) ou proposta de carro novo, eventos e mudanças de status/galpão.
-3. As sugestões vão para uma **fila de revisão humana** (aprovar / editar / mesclar) antes de entrar no catálogo.
-4. Telas de galeria, tabela, ficha do carro com linha do tempo, galpões e funcionários.
+3. As sugestões vão para uma **fila de revisão humana por vídeo** (aprovar / editar / vincular / mesclar) antes de entrar no catálogo.
+4. Telas de galeria, tabela, ficha do carro com linha do tempo, galpões e pessoas.
+
+**A data do vídeo define a história.** Cada evento recebe a data de publicação do vídeo (`event_date`), e os vídeos podem ser analisados em qualquer ordem.
+O status e o galpão de um carro são **derivados** (`catalog.recompute_car_state`) do evento aprovado mais recente por `(event_date, timestamp_s)`, nunca da última análise.
 
 ## Stack
 
@@ -40,9 +43,9 @@ Cada vídeo comenta de 5 a 10 carros e traz a atualização de cada um. Com tant
 | YouTube | `yt-dlp` (listagem com `--flat-playlist` e download) |
 | Áudio | `ffmpeg` |
 | Transcrição | `faster-whisper` `large-v3-turbo` + `int8_float16` (GTX 1650, 4 GB), `device="cuda"`, `language="pt"`, VAD ligado, timestamps por palavra |
-| IA (Fase 2) | API do Claude com saída estruturada (JSON schema) |
+| IA (Fase 2) | API do Claude (SDK `anthropic`), `claude-opus-5-5`, effort `high`, saída estruturada (JSON schema), prompt caching |
 
-Jobs (download, transcrição, análise) rodam em um **worker em background com fila**, **um job por vez** (GPU única).
+Jobs rodam em um **worker em background com fila**, com duas pistas de **um job por vez** cada: mídia (`sync`, `download`, `transcribe`, que usam a GPU única) e IA (`analyze`, que só chama a API).
 
 ## Estrutura de pastas (planejada)
 
@@ -89,13 +92,15 @@ Hoje `MEDIA_DIR` aponta para a própria pasta do projeto (`C:\Users\marti\Docume
 
 Status do vídeo: `discovered → selected → downloading → downloaded → transcribing → transcribed → analyzing → analyzed → reviewed`, além de `error`.
 
-**Fase 2**
-- `Car`: marca, modelo, versão, ano, cor, apelido, placa/chassi (se citado), status, galpão atual, foto principal
+**Fase 2** (detalhes em [docs/SPEC-FASE2.md](docs/SPEC-FASE2.md), seção 3)
+- `Car`: marca, modelo, versão, ano, cor, apelido, placa/chassi (se citados), foto principal; `status`, `warehouse_id` e `state_as_of` são **derivados** dos eventos
 - `CarAlias`: formas como o Alexandre se refere ao carro ("o Opala preto", "o Galaxie do vovô")
 - `Warehouse`: galpão
 - `Person`: funcionário, mecânico, despachante…
-- `CarEvent`: car_id, video_id, timestamp (s), tipo, descrição, **citação literal**, confiança
-- `Suggestion`: saída da IA aguardando revisão
+- `CarEvent`: car_id, video_id, **event_date (data do vídeo)**, timestamp (s), tipo, descrição, **citação literal**, confiança, novo status/galpão; `CarEventPerson` liga pessoas aos eventos
+- `Analysis`: uma por execução do Claude (modelo, versão do prompt, tokens, custo)
+- `Suggestion`: cada item proposto pela IA aguardando revisão; um carro novo pendente existe só aqui (`pending:N`) até ser aprovado
+- As tabelas do catálogo guardam **só o que foi aprovado**
 
 ### Glossário
 
@@ -147,7 +152,9 @@ Status do vídeo: `discovered → selected → downloading → downloaded → tr
 ## Próximo passo
 
 A Fase 1 está implementada conforme [docs/SPEC-FASE1.md](docs/SPEC-FASE1.md) (veja a seção "Decisões da implementação" no fim da spec).
-Próximo passo: rodar a Fase 1 em volume com a GPU, consolidar e depois especificar a **Fase 2**.
+A Fase 2 está especificada em [docs/SPEC-FASE2.md](docs/SPEC-FASE2.md).
+Próximo passo: **implementar a Fase 2 seguindo os marcos da seção 11 da spec**, um marco por vez, começando pelo `apply-corrections`.
+Antes do marco 2, preencher `ANTHROPIC_API_KEY` no `.env`.
 
 ## Armadilhas conhecidas
 
