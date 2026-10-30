@@ -54,7 +54,9 @@ agbadolato/
   CLAUDE.md, README.md, pyproject.toml, .env.example, .gitignore
   logo.png, logo2.jpg   # logos do canal (podem ir para assets/)
   app/
-    main.py             # FastAPI
+    main.py             # FastAPI: cria o app e inclui os routers
+    web.py              # templates, sessão e respostas comuns das rotas
+    routes/             # videos.py, queue.py (fila/worker), review.py, catalog.py
     config.py           # settings lidas do .env
     db.py, models.py
     jobs.py             # enqueue / cancel / retry

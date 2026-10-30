@@ -88,6 +88,28 @@
     player.scrollIntoView({ behavior: "smooth", block: "nearest" });
   });
 
+  // ---------- tabelas ordenáveis (clique no cabeçalho) ----------
+  document.addEventListener("click", (e) => {
+    const th = e.target.closest("table[data-sortable] th[data-sort]");
+    if (!th) return;
+    const table = th.closest("table");
+    const index = [...th.parentElement.children].indexOf(th);
+    const asc = th.dataset.dir !== "asc";
+    table.querySelectorAll("th[data-sort]").forEach((h) => delete h.dataset.dir);
+    th.dataset.dir = asc ? "asc" : "desc";
+    const value = (row) => {
+      const cell = row.children[index];
+      return cell.dataset.value ?? cell.textContent.trim().toLowerCase();
+    };
+    const rows = [...table.tBodies[0].rows];
+    rows.sort((a, b) => {
+      const [x, y] = [value(a), value(b)];
+      const cmp = !isNaN(x) && !isNaN(y) && x !== "" && y !== "" ? x - y : String(x).localeCompare(String(y), "pt-BR");
+      return asc ? cmp : -cmp;
+    });
+    table.tBodies[0].append(...rows);
+  });
+
   // ---------- busca na transcrição ----------
   const search = document.getElementById("transcript-search");
   if (search) {

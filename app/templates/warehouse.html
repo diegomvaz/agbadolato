@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}{{ warehouse.name }} — Coleção AG Badolato{% endblock %}
+{% block content %}
+<a href="/warehouses" class="link text-sm">← Galpões</a>
+
+<div class="grid lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-6 mt-3">
+  <section class="space-y-4">
+    <h1 class="text-2xl font-semibold">📍 {{ warehouse.name }}</h1>
+    <div class="card p-4">
+      <h2 class="font-semibold mb-2">Carros aqui hoje ({{ rows|length }})</h2>
+      <div class="flex flex-wrap gap-2">
+        {% for r in rows %}
+        <a href="/cars/{{ r.car.id }}" class="inline-flex items-center gap-2 rounded-md border border-stone-200 px-2 py-1 text-sm hover:bg-amber-50">
+          {% if r.image %}<img src="{{ r.image }}" alt="" class="w-12 aspect-video object-cover rounded">{% endif %}
+          {{ r.name }} <span class="badge {{ CAR_STATUS_COLORS[r.car.status] }}">{{ CAR_STATUS_LABELS[r.car.status] }}</span>
+        </a>
+        {% else %}<p class="text-sm text-stone-500">Nenhum.</p>{% endfor %}
+      </div>
+    </div>
+    <div>
+      <h2 class="font-semibold mb-2">Entradas registradas</h2>
+      {% if timeline %}
+      <ol class="card p-4 pl-6">
+        {% for item in timeline %}{% set show_car = true %}{% include "partials/timeline_item.html" %}{% endfor %}
+      </ol>
+      {% else %}<p class="text-sm text-stone-500">Nenhuma.</p>{% endif %}
+    </div>
+  </section>
+  <aside>
+    <form class="card p-4 space-y-2" hx-post="/warehouses/{{ warehouse.id }}/edit" hx-target="#flash">
+      <h2 class="font-semibold">Dados do galpão</h2>
+      <label class="flex flex-col text-xs text-stone-500 gap-0.5">Nome<input class="input" name="name" value="{{ warehouse.name }}" required></label>
+      <label class="flex flex-col text-xs text-stone-500 gap-0.5">Observações<textarea class="input" name="notes" rows="3">{{ warehouse.notes or '' }}</textarea></label>
+      <button class="btn btn-primary">Salvar</button>
+    </form>
+  </aside>
+</div>
+{% endblock %}

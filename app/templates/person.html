@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}{{ person.name }} — Coleção AG Badolato{% endblock %}
+{% block content %}
+<a href="/people" class="link text-sm">← Pessoas</a>
+
+<div class="grid lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-6 mt-3">
+  <section>
+    <h1 class="text-2xl font-semibold">{{ person.name }}</h1>
+    {% if person.role %}<p class="text-stone-600 mb-3">{{ person.role }}</p>{% endif %}
+    <h2 class="font-semibold mb-2 mt-4">Eventos ({{ timeline|length }})</h2>
+    {% if timeline %}
+    <ol class="card p-4 pl-6">
+      {% for item in timeline %}{% set show_car = true %}{% include "partials/timeline_item.html" %}{% endfor %}
+    </ol>
+    {% else %}<p class="text-sm text-stone-500">Nenhum evento com esta pessoa.</p>{% endif %}
+  </section>
+  <aside>
+    <form class="card p-4 space-y-2" hx-post="/people/{{ person.id }}/edit" hx-target="#flash">
+      <h2 class="font-semibold">Dados</h2>
+      <label class="flex flex-col text-xs text-stone-500 gap-0.5">Nome<input class="input" name="name" value="{{ person.name }}" required></label>
+      <label class="flex flex-col text-xs text-stone-500 gap-0.5">Papel<input class="input" name="role" value="{{ person.role or '' }}" placeholder="mecânico, funileiro, despachante…"></label>
+      <label class="flex flex-col text-xs text-stone-500 gap-0.5">Observações<textarea class="input" name="notes" rows="3">{{ person.notes or '' }}</textarea></label>
+      <button class="btn btn-primary">Salvar</button>
+    </form>
+  </aside>
+</div>
+{% endblock %}

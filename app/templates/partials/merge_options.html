@@ -1,0 +1,13 @@
+{% if not rows %}
+<p class="text-xs text-stone-500">Nenhum carro encontrado{% if q %} para “{{ q }}”{% endif %}.</p>
+{% endif %}
+<div class="space-y-1">
+  {% for r in rows %}
+  <button class="w-full text-left btn btn-secondary btn-sm justify-between" hx-post="/cars/{{ car.id }}/merge"
+          hx-vals='{{ {"other_id": r.car.id}|tojson }}'
+          hx-confirm="Mesclar “{{ r.name }}” nesta ficha? A outra ficha será apagada e os {{ r.events }} evento(s) dela virão para cá.">
+    <span>{{ r.name }}</span>
+    <span class="text-stone-400">{{ r.events }} evento(s)</span>
+  </button>
+  {% endfor %}
+</div>
