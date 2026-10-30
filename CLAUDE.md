@@ -153,5 +153,6 @@ Próximo passo: rodar a Fase 1 em volume com a GPU, consolidar e depois especifi
 
 - O YouTube traduz os títulos automaticamente para o inglês; o yt-dlp roda com `extractor_args youtube:lang=pt`.
 - O faster-whisper 1.2 não funciona com o PyAV 15+ (`metadata_errors`); por isso o áudio é decodificado com o `ffmpeg` e entregue como array (`transcriber.load_audio`).
+- O Whisper erra nomes de carros ("Dato" em vez de "Dart"). Há duas defesas: o `WHISPER_INITIAL_PROMPT` no `.env` e o `corrections.txt` (linhas `errado -> certo`, aplicadas a cada trecho).
 - O SQLModel exige `NaiveDatetime` para datas sem fuso; todas as datas são em horário local.
 - As DLLs do CUDA vêm dos pacotes `nvidia-cublas-cu12`/`nvidia-cudnn-cu12` e são registradas em `transcriber._add_cuda_dll_dirs()`.

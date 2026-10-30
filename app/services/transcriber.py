@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -12,14 +13,36 @@ import numpy as np
 from sqlalchemy import delete
 from sqlmodel import Session, select
 
-from app.config import get_settings
+from app.config import PROJECT_DIR, get_settings
 from app.models import Transcript, TranscriptSegment, Video, now
 from app.services import CancelFn, JobCanceled, ProgressFn, paths
 from app.services.downloader import require_ffmpeg
 
 SAMPLE_RATE = 16000
+CORRECTIONS_FILE = PROJECT_DIR / "corrections.txt"
 
 _model = None
+
+
+def load_corrections(path: Path = CORRECTIONS_FILE) -> list[tuple[re.Pattern, str]]:
+    """Lê as linhas 'errado -> certo' do corrections.txt."""
+    if not path.exists():
+        return []
+    rules = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.split("#", 1)[0].strip()
+        if "->" not in line:
+            continue
+        wrong, right = (part.strip() for part in line.split("->", 1))
+        if wrong:
+            rules.append((re.compile(rf"\b{re.escape(wrong)}\b", re.IGNORECASE), right))
+    return rules
+
+
+def apply_corrections(text: str, rules: list[tuple[re.Pattern, str]]) -> str:
+    for pattern, replacement in rules:
+        text = pattern.sub(replacement, text)
+    return text
 
 
 def load_audio(path: Path) -> np.ndarray:
@@ -196,11 +219,14 @@ def transcribe(
         initial_prompt=settings.whisper_initial_prompt or None,
     )
     duration = info.duration or 0
+    corrections = load_corrections()
     segments: list[dict[str, Any]] = []
     for seg in segments_iter:
         if should_cancel and should_cancel():
             raise JobCanceled()
-        segments.extend(split_segment(seg))
+        for chunk in split_segment(seg):
+            chunk["text"] = apply_corrections(chunk["text"], corrections)
+            segments.append(chunk)
         if on_progress and duration:
             on_progress(
                 min(seg.end / duration, 0.99),

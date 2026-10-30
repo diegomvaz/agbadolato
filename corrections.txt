@@ -1,0 +1,7 @@
+# Correções aplicadas ao texto de cada trecho transcrito (palavra inteira, sem diferenciar maiúsculas).
+# Formato: errado -> certo   (uma por linha; linhas com # são comentários)
+# Depois de editar, retranscreva os vídeos afetados (botão "Retranscrever" ou `transcribe --force`).
+
+Dato -> Dart
+Dati -> Dart
+Darte -> Dart
