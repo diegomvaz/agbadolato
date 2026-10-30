@@ -25,7 +25,10 @@ _model = None
 
 
 def load_corrections(path: Path = CORRECTIONS_FILE) -> list[tuple[re.Pattern, str]]:
-    """Lê as linhas 'errado -> certo' do corrections.txt."""
+    """Lê as linhas 'errado -> certo' do corrections.txt.
+
+    Linhas que começam com 're:' são expressões regulares (para trocas que dependem do contexto).
+    """
     if not path.exists():
         return []
     rules = []
@@ -34,7 +37,9 @@ def load_corrections(path: Path = CORRECTIONS_FILE) -> list[tuple[re.Pattern, st
         if "->" not in line:
             continue
         wrong, right = (part.strip() for part in line.split("->", 1))
-        if wrong:
+        if wrong.startswith("re:"):
+            rules.append((re.compile(wrong[3:].strip()), right))
+        elif wrong:
             rules.append((re.compile(rf"\b{re.escape(wrong)}\b", re.IGNORECASE), right))
     return rules
 

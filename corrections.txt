@@ -1,9 +1,31 @@
 # Correções aplicadas ao texto de cada trecho transcrito (palavra inteira, sem diferenciar maiúsculas).
 # Formato: errado -> certo   (uma por linha; linhas com # são comentários)
+# Para trocas que dependem do contexto, use uma expressão regular: re: padrão -> substituição
 # Depois de editar, retranscreva os vídeos afetados (botão "Retranscrever" ou `transcribe --force`).
 
+# Dodge Dart
 Dato -> Dart
 Dati -> Dart
 Darte -> Dart
+Dart Cooper -> Dart Coupé
+Lebalão -> Le Baron
+
+# Simca
 Cinca -> Simca
+Cincas -> Simcas
+# "sinta" também é verbo ("sinta-se à vontade"): só troca depois de artigo, possessivo ou número
+re: (?i)\b(o|do|no|ao|pelo|um|esse|este|aquele|meu|seu|nosso)\s+sinta\b -> \1 Simca
+re: (?i)\b(os|dos|nos|aos|pelos|uns|esses|estes|meus|seus|dois|três|quatro|cinco)\s+sintas\b -> \1 Simcas
+
+# Chevrolet
 Veraneia -> Veraneio
+Monzo -> Monza
+Mons SR -> Monzas SR
+
+# Documentação
+uso campeão -> usucapião
+uso capião -> usucapião
+
+# Combustível
+a Alco -> à álcool
+Alco -> álcool
