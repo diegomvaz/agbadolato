@@ -7,6 +7,7 @@ import { Layout } from "./components/Layout";
 import { NotFound } from "./components/ui";
 import { Car } from "./pages/Car";
 import { Cars } from "./pages/Cars";
+import { About } from "./pages/About";
 import { Home } from "./pages/Home";
 import { People, Person } from "./pages/People";
 import { Place, Places } from "./pages/Places";
@@ -33,6 +34,7 @@ const router = createBrowserRouter([
       { path: "/locais/:id", element: <Place /> },
       { path: "/pessoas", element: <People /> },
       { path: "/pessoas/:id", element: <Person /> },
+      { path: "/sobre", element: <About /> },
       { path: "*", element: <NotFound /> },
     ],
   },

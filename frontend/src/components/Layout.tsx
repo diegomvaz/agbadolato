@@ -6,9 +6,11 @@ const NAV = [
   { to: "/carros", label: "Carros" },
   { to: "/locais", label: "Locais" },
   { to: "/pessoas", label: "Pessoas" },
+  { to: "/sobre", label: "Sobre" },
 ];
 
 const CHANNEL = "https://www.youtube.com/agbadolato";
+export const AUTHOR_SITE = "https://diegovaz.tech";
 
 function navClass({ isActive }: { isActive: boolean }) {
   return `rounded-full px-3 py-1.5 text-sm font-medium transition ${
@@ -68,14 +70,32 @@ export function Layout() {
       </main>
 
       <footer className="mt-16 border-t border-stone-200 bg-white/50">
-        <div className="container-page flex flex-col gap-2 py-8 text-sm text-stone-500 sm:flex-row sm:items-center">
-          <p>
-            Catálogo montado a partir dos vídeos do canal{" "}
-            <a href={CHANNEL} target="_blank" rel="noopener" className="font-medium text-stone-700 hover:text-brass-600">
-              youtube.com/agbadolato
-            </a>
-            . Cada atualização leva ao momento exato em que foi dita no vídeo.
-          </p>
+        <div className="container-page grid gap-4 py-8 text-sm text-stone-500 md:grid-cols-[1fr_auto] md:items-center">
+          <div className="space-y-1">
+            <p>
+              Catálogo montado a partir dos vídeos do canal{" "}
+              <a href={CHANNEL} target="_blank" rel="noopener" className="font-medium text-stone-700 hover:text-brass-600">
+                youtube.com/agbadolato
+              </a>
+              . Cada atualização leva ao momento exato em que foi dita no vídeo.
+            </p>
+            <p>
+              Projeto pessoal de estudo, feito por hobby e sem fins lucrativos.{" "}
+              <NavLink to="/sobre" className="font-medium text-stone-700 hover:text-brass-600">
+                Saiba mais
+              </NavLink>
+              .
+            </p>
+          </div>
+          <a
+            href={AUTHOR_SITE}
+            target="_blank"
+            rel="noopener"
+            className="group inline-flex items-center gap-2 justify-self-start rounded-full bg-ink px-4 py-2 text-stone-200 hover:bg-stone-700 md:justify-self-end"
+          >
+            <span className="text-stone-400">feito por</span>
+            <span className="font-semibold text-white group-hover:text-brass-400">diegovaz.tech</span>
+          </a>
         </div>
       </footer>
       <ScrollRestoration />
