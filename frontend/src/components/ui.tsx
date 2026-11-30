@@ -3,7 +3,9 @@ import { Link } from "react-router";
 import { NotFoundError, type CarStatus } from "../api";
 import { STATUS, largeImage } from "../format";
 
+/** Selo de status. "Sem status" (unknown) não informa nada, então não aparece. */
 export function StatusBadge({ status, size = "sm" }: { status: CarStatus; size?: "sm" | "md" }) {
+  if (status === "unknown") return null;
   const s = STATUS[status];
   return (
     <span

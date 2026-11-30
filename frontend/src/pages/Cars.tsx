@@ -194,10 +194,12 @@ function CarTable({ cars }: { cars: Car[] }) {
     </th>
   );
 
+  // A tabela rola dentro da própria caixa (que tem a altura da tela, descontados o menu e os filtros):
+  // assim o cabeçalho fica preso no topo dela. Com a rolagem da página, a caixa com overflow-x impediria o sticky.
   return (
-    <div className="overflow-x-auto rounded-2xl bg-white shadow-sm ring-1 ring-stone-200">
+    <div className="max-h-[calc(100dvh-15rem)] min-h-80 overflow-auto rounded-2xl bg-white shadow-sm ring-1 ring-stone-200">
       <table className="w-full text-sm">
-        <thead className="border-b border-stone-200 bg-stone-50 text-left text-xs uppercase tracking-wide text-stone-500">
+        <thead className="sticky top-0 z-10 bg-stone-50 text-left text-xs uppercase tracking-wide text-stone-500 shadow-[0_1px_0_var(--color-stone-200)]">
           <tr>
             <th className="w-24 p-3" />
             {th("name", "Carro")}
