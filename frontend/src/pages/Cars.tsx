@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useCars, useMeta, type CarCard as Car } from "../api";
 import { CarCard, CarGridSkeleton } from "../components/CarCard";
@@ -6,6 +6,8 @@ import { CarImage, PageHeader, QueryState, StatusBadge } from "../components/ui"
 import { STATUS, formatDate, plural, useTitle } from "../format";
 
 type SortKey = "name" | "year" | "status" | "events" | "last_date";
+
+const HEADER_HEIGHT = 64; // menu do topo (h-16 no Layout)
 
 export function Cars() {
   useTitle("Carros");
@@ -42,6 +44,17 @@ export function Cars() {
   const cars = useCars({ q: debounced, status, make, warehouse });
   const hasFilters = Boolean(status || make || warehouse || debounced);
 
+  // altura da barra de filtros (fixa no topo), para o cabeçalho da tabela grudar logo abaixo dela
+  const filtersRef = useRef<HTMLDivElement>(null);
+  const [filtersHeight, setFiltersHeight] = useState(0);
+  useEffect(() => {
+    const el = filtersRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => setFiltersHeight(el.offsetHeight));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <>
       <PageHeader
@@ -49,7 +62,7 @@ export function Cars() {
         subtitle={meta.data && `${plural(meta.data.total_cars, "carro", "carros")} na coleção. Busque pelo nome, apelido ou como o Alexandre chama cada um.`}
       />
 
-      <div className="sticky top-16 z-20 border-y border-stone-200 bg-paper/95 backdrop-blur">
+      <div ref={filtersRef} className="sticky top-16 z-20 border-y border-stone-200 bg-paper/95 backdrop-blur">
         <div className="container-page flex flex-col gap-3 py-3">
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-60 flex-1">
@@ -81,7 +94,8 @@ export function Cars() {
               ))}
             </div>
           </div>
-          <div className="flex flex-wrap gap-1.5">
+          {/* no celular, uma linha só com rolagem lateral (a barra é fixa e não pode ocupar meia tela) */}
+          <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
             <Chip active={!status} onClick={() => setParam("status", "")}>
               Todos
             </Chip>
@@ -121,7 +135,7 @@ export function Cars() {
             {cars.data.length === 0 ? (
               <div className="rounded-2xl bg-white p-12 text-center text-stone-500 ring-1 ring-stone-200">Nenhum carro com esses filtros.</div>
             ) : view === "table" ? (
-              <CarTable cars={cars.data} />
+              <CarTable cars={cars.data} stickyTop={HEADER_HEIGHT + filtersHeight} />
             ) : (
               <div className={`grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 ${cars.isFetching ? "opacity-60" : ""}`}>
                 {cars.data.map((c) => (
@@ -168,7 +182,7 @@ function Select({ value, onChange, label, options }: { value: string; onChange: 
   );
 }
 
-function CarTable({ cars }: { cars: Car[] }) {
+function CarTable({ cars, stickyTop }: { cars: Car[]; stickyTop: number }) {
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "name", dir: 1 });
   const rows = useMemo(() => {
     const value = (c: Car): string | number => {
@@ -188,27 +202,37 @@ function CarTable({ cars }: { cars: Car[] }) {
     return [...cars].sort((a, b) => (value(a) > value(b) ? 1 : value(a) < value(b) ? -1 : 0) * sort.dir);
   }, [cars, sort]);
 
+  // O cabeçalho gruda no topo da janela, logo abaixo do menu e da barra de filtros (`stickyTop`).
+  // Para isso a caixa não pode ter rolagem própria: `overflow-clip` só recorta os cantos. Em telas
+  // estreitas, as colunas secundárias somem para a tabela caber sem rolagem lateral.
+  const head = "sticky z-10 bg-stone-50 p-3 font-medium shadow-[0_1px_0_var(--color-stone-200)]";
   const th = (key: SortKey, label: string, className = "") => (
-    <th className={`cursor-pointer select-none p-3 font-medium hover:text-ink ${className}`} onClick={() => setSort({ key, dir: sort.key === key ? (-sort.dir as 1 | -1) : 1 })}>
+    <th
+      style={{ top: stickyTop }}
+      className={`${head} cursor-pointer select-none hover:text-ink ${className}`}
+      onClick={() => setSort({ key, dir: sort.key === key ? (-sort.dir as 1 | -1) : 1 })}
+    >
       {label} {sort.key === key ? (sort.dir === 1 ? "↑" : "↓") : ""}
     </th>
   );
 
-  // A tabela rola dentro da própria caixa (que tem a altura da tela, descontados o menu e os filtros):
-  // assim o cabeçalho fica preso no topo dela. Com a rolagem da página, a caixa com overflow-x impediria o sticky.
   return (
-    <div className="max-h-[calc(100dvh-15rem)] min-h-80 overflow-auto rounded-2xl bg-white shadow-sm ring-1 ring-stone-200">
+    <div className="overflow-clip rounded-2xl bg-white shadow-sm ring-1 ring-stone-200">
       <table className="w-full text-sm">
-        <thead className="sticky top-0 z-10 bg-stone-50 text-left text-xs uppercase tracking-wide text-stone-500 shadow-[0_1px_0_var(--color-stone-200)]">
+        <thead className="text-left text-xs uppercase tracking-wide text-stone-500">
           <tr>
-            <th className="w-24 p-3" />
+            <th style={{ top: stickyTop }} className={`${head} w-24`} />
             {th("name", "Carro")}
-            {th("year", "Ano")}
-            <th className="p-3 font-medium">Cor</th>
-            {th("status", "Status")}
-            <th className="p-3 font-medium">Local</th>
+            {th("year", "Ano", "hidden sm:table-cell")}
+            <th style={{ top: stickyTop }} className={`${head} hidden md:table-cell`}>
+              Cor
+            </th>
+            {th("status", "Status", "hidden sm:table-cell")}
+            <th style={{ top: stickyTop }} className={`${head} hidden md:table-cell`}>
+              Local
+            </th>
             {th("events", "Atualizações", "text-right")}
-            {th("last_date", "Última", "whitespace-nowrap")}
+            {th("last_date", "Última", "hidden whitespace-nowrap sm:table-cell")}
           </tr>
         </thead>
         <tbody className="divide-y divide-stone-100">
@@ -225,14 +249,14 @@ function CarTable({ cars }: { cars: Car[] }) {
                 </Link>
                 {c.nickname && <div className="text-xs italic text-stone-500">“{c.nickname}”</div>}
               </td>
-              <td className="p-3">{c.year ?? ""}</td>
-              <td className="p-3">{c.color ?? ""}</td>
-              <td className="p-3">
+              <td className="hidden p-3 sm:table-cell">{c.year ?? ""}</td>
+              <td className="hidden p-3 md:table-cell">{c.color ?? ""}</td>
+              <td className="hidden p-3 sm:table-cell">
                 <StatusBadge status={c.status} />
               </td>
-              <td className="p-3 text-stone-600">{c.warehouse?.name ?? ""}</td>
+              <td className="hidden p-3 text-stone-600 md:table-cell">{c.warehouse?.name ?? ""}</td>
               <td className="p-3 text-right tabular-nums">{c.events}</td>
-              <td className="whitespace-nowrap p-3 text-stone-600">{formatDate(c.last_date)}</td>
+              <td className="hidden whitespace-nowrap p-3 text-stone-600 sm:table-cell">{formatDate(c.last_date)}</td>
             </tr>
           ))}
         </tbody>
