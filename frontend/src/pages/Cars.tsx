@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useCars, useMeta, type CarCard as Car } from "../api";
-import { CarCard, CarGridSkeleton } from "../components/CarCard";
+import { CarCard, CarGridSkeleton, carTitle } from "../components/CarCard";
 import { CarImage, PageHeader, QueryState, StatusBadge } from "../components/ui";
 import { STATUS, formatDate, plural, useTitle } from "../format";
 
-type SortKey = "name" | "year" | "status" | "events" | "last_date";
+type SortKey = "name" | "year" | "color" | "status" | "warehouse" | "events" | "last_date";
 
 const HEADER_HEIGHT = 64; // menu do topo (h-16 no Layout)
 
@@ -185,36 +185,58 @@ function Select({ value, onChange, label, options }: { value: string; onChange: 
 function CarTable({ cars, stickyTop }: { cars: Car[]; stickyTop: number }) {
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "name", dir: 1 });
   const rows = useMemo(() => {
-    const value = (c: Car): string | number => {
+    // null = célula vazia, que vai sempre para o fim (nas duas direções)
+    const value = (c: Car): string | number | null => {
       switch (sort.key) {
         case "year":
-          return c.year ?? 0;
+          return c.year;
+        case "color":
+          return c.color || null;
+        case "status":
+          return c.status === "unknown" ? null : STATUS[c.status].label;
+        case "warehouse":
+          return c.warehouse?.name ?? null;
         case "events":
           return c.events;
         case "last_date":
-          return c.last_date ?? "";
-        case "status":
-          return STATUS[c.status].label;
+          return c.last_date;
         default:
-          return c.name.toLowerCase();
+          return carTitle(c);
       }
     };
-    return [...cars].sort((a, b) => (value(a) > value(b) ? 1 : value(a) < value(b) ? -1 : 0) * sort.dir);
+    const collator = new Intl.Collator("pt-BR", { sensitivity: "base", numeric: true });
+    const byTitle = (a: Car, b: Car) => collator.compare(carTitle(a), carTitle(b));
+    return [...cars].sort((a, b) => {
+      const va = value(a);
+      const vb = value(b);
+      if (va === null || vb === null) return va === vb ? byTitle(a, b) : va === null ? 1 : -1;
+      const cmp = typeof va === "number" && typeof vb === "number" ? va - vb : collator.compare(String(va), String(vb));
+      return cmp ? cmp * sort.dir : byTitle(a, b); // empates: sempre A→Z pelo nome
+    });
   }, [cars, sort]);
 
   // O cabeçalho gruda no topo da janela, logo abaixo do menu e da barra de filtros (`stickyTop`).
   // Para isso a caixa não pode ter rolagem própria: `overflow-clip` só recorta os cantos. Em telas
   // estreitas, as colunas secundárias somem para a tabela caber sem rolagem lateral.
   const head = "sticky z-10 bg-stone-50 p-3 font-medium shadow-[0_1px_0_var(--color-stone-200)]";
-  const th = (key: SortKey, label: string, className = "") => (
-    <th
-      style={{ top: stickyTop }}
-      className={`${head} cursor-pointer select-none hover:text-ink ${className}`}
-      onClick={() => setSort({ key, dir: sort.key === key ? (-sort.dir as 1 | -1) : 1 })}
-    >
-      {label} {sort.key === key ? (sort.dir === 1 ? "↑" : "↓") : ""}
-    </th>
-  );
+  const th = (key: SortKey, label: string, className = "") => {
+    const active = sort.key === key;
+    return (
+      <th
+        style={{ top: stickyTop }}
+        aria-sort={active ? (sort.dir === 1 ? "ascending" : "descending") : "none"}
+        className={`${head} group cursor-pointer select-none whitespace-nowrap hover:text-ink ${className}`}
+        onClick={() => setSort({ key, dir: active ? (-sort.dir as 1 | -1) : 1 })}
+      >
+        <span className="inline-flex items-center gap-1">
+          {label}
+          <span className={active ? "text-ink" : "text-stone-300 group-hover:text-stone-400"}>
+            {active ? (sort.dir === 1 ? "↑" : "↓") : "↕"}
+          </span>
+        </span>
+      </th>
+    );
+  };
 
   return (
     <div className="overflow-clip rounded-2xl bg-white shadow-sm ring-1 ring-stone-200">
@@ -224,13 +246,9 @@ function CarTable({ cars, stickyTop }: { cars: Car[]; stickyTop: number }) {
             <th style={{ top: stickyTop }} className={`${head} w-24`} />
             {th("name", "Carro")}
             {th("year", "Ano", "hidden sm:table-cell")}
-            <th style={{ top: stickyTop }} className={`${head} hidden md:table-cell`}>
-              Cor
-            </th>
+            {th("color", "Cor", "hidden md:table-cell")}
             {th("status", "Status", "hidden sm:table-cell")}
-            <th style={{ top: stickyTop }} className={`${head} hidden md:table-cell`}>
-              Local
-            </th>
+            {th("warehouse", "Local", "hidden md:table-cell")}
             {th("events", "Atualizações", "text-right")}
             {th("last_date", "Última", "hidden whitespace-nowrap sm:table-cell")}
           </tr>
@@ -245,7 +263,7 @@ function CarTable({ cars, stickyTop }: { cars: Car[]; stickyTop: number }) {
               </td>
               <td className="p-3">
                 <Link to={`/carros/${c.id}`} className="font-medium hover:text-brass-600">
-                  {[c.make, c.model, c.version].filter(Boolean).join(" ") || c.name}
+                  {carTitle(c)}
                 </Link>
                 {c.nickname && <div className="text-xs italic text-stone-500">“{c.nickname}”</div>}
               </td>
