@@ -43,6 +43,7 @@ export function Cars() {
   const meta = useMeta();
   const cars = useCars({ q: debounced, status, make, warehouse });
   const hasFilters = Boolean(status || make || warehouse || debounced);
+  const gallery = useMemo(() => defaultOrder(cars.data ?? []), [cars.data]);
 
   // altura da barra de filtros (fixa no topo), para o cabeçalho da tabela grudar logo abaixo dela
   const filtersRef = useRef<HTMLDivElement>(null);
@@ -138,7 +139,7 @@ export function Cars() {
               <CarTable cars={cars.data} stickyTop={HEADER_HEIGHT + filtersHeight} />
             ) : (
               <div className={`grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 ${cars.isFetching ? "opacity-60" : ""}`}>
-                {cars.data.map((c) => (
+                {gallery.map((c) => (
                   <CarCard key={c.id} car={c} />
                 ))}
               </div>
@@ -182,9 +183,19 @@ function Select({ value, onChange, label, options }: { value: string; onChange: 
   );
 }
 
+const collator = new Intl.Collator("pt-BR", { sensitivity: "base", numeric: true });
+const byTitle = (a: Car, b: Car) => collator.compare(carTitle(a), carTitle(b));
+
+/** Ordem padrão da galeria e da tabela: primeiro os carros com foto escolhida, cada grupo de A a Z. */
+function defaultOrder(cars: Car[]): Car[] {
+  return [...cars].sort((a, b) => Number(!a.image) - Number(!b.image) || byTitle(a, b));
+}
+
 function CarTable({ cars, stickyTop }: { cars: Car[]; stickyTop: number }) {
-  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "name", dir: 1 });
+  // null = ordem padrão (com foto primeiro), até a pessoa clicar numa coluna
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 } | null>(null);
   const rows = useMemo(() => {
+    if (!sort) return defaultOrder(cars);
     // null = célula vazia, que vai sempre para o fim (nas duas direções)
     const value = (c: Car): string | number | null => {
       switch (sort.key) {
@@ -204,8 +215,6 @@ function CarTable({ cars, stickyTop }: { cars: Car[]; stickyTop: number }) {
           return carTitle(c);
       }
     };
-    const collator = new Intl.Collator("pt-BR", { sensitivity: "base", numeric: true });
-    const byTitle = (a: Car, b: Car) => collator.compare(carTitle(a), carTitle(b));
     return [...cars].sort((a, b) => {
       const va = value(a);
       const vb = value(b);
@@ -220,18 +229,18 @@ function CarTable({ cars, stickyTop }: { cars: Car[]; stickyTop: number }) {
   // estreitas, as colunas secundárias somem para a tabela caber sem rolagem lateral.
   const head = "sticky z-10 bg-stone-50 p-3 font-medium shadow-[0_1px_0_var(--color-stone-200)]";
   const th = (key: SortKey, label: string, className = "") => {
-    const active = sort.key === key;
+    const dir = sort?.key === key ? sort.dir : null; // direção, se esta é a coluna ativa
     return (
       <th
         style={{ top: stickyTop }}
-        aria-sort={active ? (sort.dir === 1 ? "ascending" : "descending") : "none"}
+        aria-sort={dir === 1 ? "ascending" : dir === -1 ? "descending" : "none"}
         className={`${head} group cursor-pointer select-none whitespace-nowrap hover:text-ink ${className}`}
-        onClick={() => setSort({ key, dir: active ? (-sort.dir as 1 | -1) : 1 })}
+        onClick={() => setSort({ key, dir: dir === 1 ? -1 : 1 })}
       >
         <span className="inline-flex items-center gap-1">
           {label}
-          <span className={active ? "text-ink" : "text-stone-300 group-hover:text-stone-400"}>
-            {active ? (sort.dir === 1 ? "↑" : "↓") : "↕"}
+          <span className={dir ? "text-ink" : "text-stone-300 group-hover:text-stone-400"}>
+            {dir === 1 ? "↑" : dir === -1 ? "↓" : "↕"}
           </span>
         </span>
       </th>
