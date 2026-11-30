@@ -8,7 +8,7 @@
     {% if e.new_status %}<span class="badge {{ CAR_STATUS_COLORS[e.new_status] }}">→ {{ CAR_STATUS_LABELS[e.new_status] }}</span>{% endif %}
     {% if item.warehouse %}<span class="badge bg-stone-100 text-stone-700">📍 → {{ item.warehouse }}</span>{% endif %}
     {% if show_car and item.car %}<a href="/cars/{{ item.car.id }}" class="link font-medium">{{ item.car_name }}</a>{% endif %}
-    {% if allow_delete %}
+    {% if allow_delete and is_admin %}
     <button class="ml-auto text-xs text-stone-400 hover:text-red-700" hx-post="/events/{{ e.id }}/delete"
             hx-confirm="Remover este evento da linha do tempo? O status e o local do carro serão recalculados.">remover</button>
     {% endif %}

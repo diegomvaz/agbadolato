@@ -41,7 +41,7 @@ def check_ytdlp() -> CheckResult:
 
 def check_media_dir() -> CheckResult:
     try:
-        media = get_settings().media_dir
+        media = get_settings().media
     except Exception as e:  # validação do .env
         return CheckResult("MEDIA_DIR", False, str(e))
     probe = media / ".write_test"
@@ -59,11 +59,16 @@ def check_database() -> CheckResult:
 
     try:
         init_db()
-        with get_engine().connect() as conn:
-            mode = conn.execute(text("PRAGMA journal_mode")).scalar()
+        engine = get_engine()
+        with engine.connect() as conn:
+            if engine.dialect.name == "sqlite":
+                mode = conn.execute(text("PRAGMA journal_mode")).scalar()
+                return CheckResult("Banco", mode == "wal", f"SQLite {get_settings().db_file} (journal_mode={mode})")
+            version = conn.execute(text("SHOW server_version")).scalar()
     except Exception as e:
         return CheckResult("Banco", False, str(e))
-    return CheckResult("Banco", mode == "wal", f"{get_settings().db_file} (journal_mode={mode})")
+    url = engine.url.render_as_string(hide_password=True)
+    return CheckResult("Banco", True, f"PostgreSQL {version} ({url})")
 
 
 def check_gpu() -> CheckResult:

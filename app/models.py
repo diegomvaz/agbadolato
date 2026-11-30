@@ -169,6 +169,16 @@ class Car(SQLModel, table=True):
     updated_at: NaiveDatetime = Field(default_factory=now)
 
 
+class CarPhoto(SQLModel, table=True):
+    """Foto principal do carro (JPEG), guardada no banco para o app público, que não tem os vídeos."""
+
+    car_id: int = Field(foreign_key="car.id", primary_key=True)
+    content: bytes
+    mime: str = "image/jpeg"
+    source: str | None = None  # de onde veio, ex.: "frames/<youtube_id>_<t>.jpg"
+    updated_at: NaiveDatetime = Field(default_factory=now)
+
+
 class CarAlias(SQLModel, table=True):
     __table_args__ = (UniqueConstraint("car_id", "alias"),)
 

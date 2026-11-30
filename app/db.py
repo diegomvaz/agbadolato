@@ -1,4 +1,4 @@
-"""Engine do SQLite (WAL) e sessões."""
+"""Engine (PostgreSQL via DATABASE_URL ou SQLite em WAL) e sessões."""
 
 from collections.abc import Iterator
 
@@ -14,7 +14,12 @@ _engine: Engine | None = None
 def get_engine() -> Engine:
     global _engine
     if _engine is None:
-        path = get_settings().db_file
+        settings = get_settings()
+        if settings.database_url:
+            # pool_pre_ping: o banco pode ser remoto (VPS) e derrubar conexões ociosas
+            _engine = create_engine(settings.database_url, pool_pre_ping=True, pool_recycle=1800)
+            return _engine
+        path = settings.db_file
         path.parent.mkdir(parents=True, exist_ok=True)
         _engine = create_engine(
             f"sqlite:///{path}", connect_args={"check_same_thread": False, "timeout": 30}
@@ -34,6 +39,9 @@ def get_engine() -> Engine:
 
 def init_db() -> None:
     from app import models  # noqa: F401 — registra as tabelas
+
+    if get_settings().public_mode:
+        return  # o app público conecta com um usuário só de leitura
 
     SQLModel.metadata.create_all(get_engine())
 

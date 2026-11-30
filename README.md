@@ -32,7 +32,18 @@ funcionários e galpões. Cada vídeo traz atualizações de vários carros. Est
 
 ## Stack
 
-Python 3.12 · uv · FastAPI · Jinja2 + HTMX + Tailwind · SQLite/SQLModel · yt-dlp · ffmpeg · faster-whisper (CUDA) · API do Claude
+Python 3.12 · uv · FastAPI · Jinja2 + HTMX + Tailwind · PostgreSQL/SQLModel · Docker Compose · yt-dlp · ffmpeg · faster-whisper (CUDA) · API do Claude
+
+## Dois apps, um banco
+
+| | Onde roda | O que faz |
+|---|---|---|
+| **Admin** | no PC, com `uv run` (precisa da GPU, do ffmpeg e dos vídeos) | tudo: sincronizar, baixar, transcrever, analisar, revisar, editar, escolher fotos |
+| **Público** | container `web` do `docker-compose.yml` (`PUBLIC_MODE=true`) | só consulta: carros, ficha com linha do tempo, locais e pessoas |
+
+Os dois usam o mesmo PostgreSQL (`db` no compose). O app público conecta com o usuário `catalog_reader`,
+que só lê as tabelas do catálogo. A foto principal de cada carro fica no banco (`CarPhoto`), porque o app
+público não tem os vídeos.
 
 ## Pré-requisitos (Windows)
 
@@ -41,6 +52,7 @@ Python 3.12 · uv · FastAPI · Jinja2 + HTMX + Tailwind · SQLite/SQLModel · y
 - GPU NVIDIA com driver que suporte **CUDA 12** (versão 525 ou mais nova). As DLLs do cuBLAS e do cuDNN vêm pelo `uv sync`.
   Sem GPU, use `WHISPER_DEVICE=cpu` e `WHISPER_COMPUTE_TYPE=int8` (fica bem mais lento).
 - *(Fase 2)* chave da API da Anthropic
+- Docker Desktop (backend WSL2), para o PostgreSQL e o app público
 
 ## Configuração
 
@@ -48,10 +60,26 @@ Crie um `.env` a partir do `.env.example`. A variável principal é `MEDIA_DIR`,
 
 > ⚠️ Não use uma pasta sincronizada pelo OneDrive para `MEDIA_DIR`: os vídeos ocupam muitos GB.
 
-## Uso
+O banco é o `DATABASE_URL` (use `127.0.0.1`, não `localhost`: no Windows, `localhost` tenta IPv6 antes e a conexão
+demora uns 2 minutos). `POSTGRES_PASSWORD` e `CATALOG_READER_PASSWORD` são lidas pelo `docker compose`.
+Sem `DATABASE_URL`, o app usa o SQLite antigo de `DB_PATH`.
+
+## Banco e app público (Docker)
 
 ```bash
-uv sync
+docker compose up -d db                                     # PostgreSQL em 127.0.0.1:5432
+uv run python -m app.cli migrate-to-postgres                # só uma vez: copia data/app.db e as fotos de cars/
+uv run python -m app.cli create-readonly-user               # usuário catalog_reader do app público
+docker compose up -d --build web                            # app público em http://127.0.0.1:8080
+```
+
+A migração só lê o `data/app.db`, confere as chaves estrangeiras e mostra a contagem por tabela. Se o PostgreSQL
+já tiver dados, ela para; `--force` apaga tudo no PostgreSQL e migra de novo.
+
+## Uso (admin)
+
+```bash
+uv sync                             # instala também o grupo "admin" (yt-dlp, faster-whisper, anthropic)
 uv run python -m app.cli doctor     # confere ffmpeg, yt-dlp, MEDIA_DIR, banco e GPU
 ```
 

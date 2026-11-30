@@ -4,7 +4,7 @@
 <div class="flex flex-wrap items-center gap-3 mb-4">
   <h1 class="text-2xl font-semibold">Carros</h1>
   <span class="text-sm text-stone-500">{{ total }} carro(s) no catálogo</span>
-  <a href="/cars/new" class="btn btn-secondary ml-auto">+ Novo carro</a>
+  {% if is_admin %}<a href="/cars/new" class="btn btn-secondary ml-auto">+ Novo carro</a>{% endif %}
 </div>
 
 <div class="flex flex-wrap gap-2 mb-4 text-sm">

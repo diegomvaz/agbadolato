@@ -39,7 +39,8 @@ O status e o galpão de um carro são **derivados** (`catalog.recompute_car_stat
 |---|---|
 | Linguagem / ambiente | Python 3.12 + `uv` |
 | Web | FastAPI + Jinja2 + HTMX + Tailwind (CDN), sem build de frontend |
-| Banco | SQLite + SQLModel (`data/app.db`) |
+| Banco | PostgreSQL 17 + SQLModel (`DATABASE_URL`; container `db` do `docker-compose.yml`). Sem `DATABASE_URL`, cai no SQLite antigo (`data/app.db`) |
+| Deploy | Docker Compose: `db` + `web` (app público). O admin roda nativo no PC com `uv run` |
 | YouTube | `yt-dlp` (listagem com `--flat-playlist` e download) |
 | Áudio | `ffmpeg` |
 | Transcrição | `faster-whisper` `large-v3-turbo` + `int8_float16` (GTX 1650, 4 GB), `device="cuda"`, `language="pt"`, VAD ligado, timestamps por palavra |
@@ -47,25 +48,42 @@ O status e o galpão de um carro são **derivados** (`catalog.recompute_car_stat
 
 Jobs rodam em um **worker em background com fila**, com duas pistas de **um job por vez** cada: mídia (`sync`, `download`, `transcribe`, que usam a GPU única) e IA (`analyze`, que só chama a API).
 
+### Admin × público
+
+O mesmo código roda de dois jeitos, sobre o **mesmo banco PostgreSQL**:
+- **Admin** (PC, `PUBLIC_MODE=false`): tudo, inclusive worker, revisão, edição e escolha de fotos. Só ele grava no banco.
+- **Público** (container `web`, `PUBLIC_MODE=true`): só as rotas de leitura de `routes/catalog.py`. Não cria tabelas
+  e conecta como `catalog_reader`, que só tem `SELECT` nas tabelas do catálogo (`migrate.PUBLIC_TABLES`). A imagem
+  não instala o grupo `admin` do `pyproject.toml` (yt-dlp, faster-whisper, anthropic).
+- Rotas que escrevem ficam em `routes/catalog_admin.py` (incluído antes de `catalog.py`). Nos templates, `is_admin`
+  esconde edição, menus de processamento e status do worker.
+- A foto principal fica no banco (`CarPhoto`), porque o app público não tem os vídeos. Caminhos de arquivos gravados
+  no banco são **relativos a `MEDIA_DIR`** (`paths.relative_to_media` / `paths.from_media`).
+
+Próxima etapa (Parte 2): PostgreSQL e app público na VPS com Coolify, e o admin do PC apontando para esse banco (via Tailscale).
+
 ## Estrutura de pastas
 
 ```
 agbadolato/
   CLAUDE.md, README.md, pyproject.toml, .env.example, .gitignore
+  Dockerfile, docker-compose.yml, .dockerignore   # app público + PostgreSQL
   logo.png, logo2.jpg   # logos do canal (podem ir para assets/)
   app/
-    main.py             # FastAPI: cria o app e inclui os routers
+    main.py             # FastAPI: create_app() inclui os routers conforme PUBLIC_MODE
     web.py              # templates, sessão e respostas comuns das rotas
-    routes/             # videos.py, queue.py (fila/worker), review.py, catalog.py
+    routes/             # videos.py, queue.py (fila/worker), review.py, catalog.py (leitura), catalog_admin.py
+    migrate.py          # SQLite -> PostgreSQL e usuário só de leitura
     config.py           # settings lidas do .env
     db.py, models.py
     jobs.py             # enqueue / cancel / retry / pipeline / passos (run_step)
     services/           # paths, youtube, downloader, transcriber, checks, claude, extractor, catalog, frames
     worker.py           # fila de jobs (processo separado, pistas de mídia e de IA)
-    cli.py              # Typer: init-db, doctor, sync, download, transcribe, analyze, apply-corrections, worker
+    cli.py              # Typer: init-db, doctor, sync, download, transcribe, analyze, apply-corrections, worker,
+                        #        migrate-to-postgres, create-readonly-user
     templates/, static/
   corrections.txt       # correções aplicadas às transcrições (Dato -> Dart…)
-  data/app.db           # SQLite (fora do git)
+  data/app.db           # SQLite antigo, origem da migração (fora do git)
   docs/SPEC-FASE1.md, docs/SPEC-FASE2.md
 ```
 
@@ -99,6 +117,7 @@ Status do vídeo: `discovered → selected → downloading → downloaded → tr
 
 **Fase 2** (detalhes em [docs/SPEC-FASE2.md](docs/SPEC-FASE2.md), seção 3)
 - `Car`: marca, modelo, versão, ano, cor, apelido, placa/chassi (se citados), foto principal; `status`, `warehouse_id` e `state_as_of` são **derivados** dos eventos
+- `CarPhoto`: a foto principal escolhida (JPEG no banco, servida em `/cars/<id>/photo`); `Car.cover_photo` guarda só de qual frame ela veio
 - `CarAlias`: formas como o Alexandre se refere ao carro ("o Opala preto", "o Galaxie do vovô")
 - `Warehouse`: **local** onde o carro está — galpão, o sítio/museu da coleção (que tem galpões dentro), garagem, oficina própria ou de terceiros (na interface: "Locais")
 - `Person`: funcionário, mecânico, despachante…
@@ -168,3 +187,6 @@ por vídeo na tela Revisão e ajustar o prompt (`extractor.SYSTEM_PROMPT`, aumen
 - O Whisper erra nomes de carros ("Dato" em vez de "Dart"). Há duas defesas: o `WHISPER_INITIAL_PROMPT` no `.env` e o `corrections.txt` (linhas `errado -> certo`, aplicadas a cada trecho).
 - O SQLModel exige `NaiveDatetime` para datas sem fuso; todas as datas são em horário local.
 - As DLLs do CUDA vêm dos pacotes `nvidia-cublas-cu12`/`nvidia-cudnn-cu12` e são registradas em `transcriber._add_cuda_dll_dirs()`.
+- No Windows, `DATABASE_URL` com `localhost` demora ~130 s para conectar (tenta IPv6 `::1` antes); use `127.0.0.1`.
+- Sem Alembic: `init_db()` (`create_all`) só cria tabelas novas. Uma coluna nova numa tabela existente exige `ALTER TABLE` à mão no PostgreSQL.
+- `Suggestion.target_suggestion_id` pode apontar para ids maiores; por isso a migração desliga as FKs (`session_replication_role = replica`) e confere a integridade no fim.

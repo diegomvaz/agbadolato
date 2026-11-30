@@ -1,5 +1,7 @@
 """CLI para rodar cada passo sem a web: `uv run python -m app.cli --help`."""
 
+from pathlib import Path
+
 import typer
 from sqlmodel import select
 
@@ -101,7 +103,9 @@ def _print_analysis(session, video: Video) -> None:
     analysis = session.exec(
         select(Analysis).where(Analysis.video_id == video.id).order_by(Analysis.id.desc())
     ).first()
-    saved = json.loads(open(analysis.json_path, encoding="utf-8").read())
+    from app.services import paths
+
+    saved = json.loads(paths.from_media(analysis.json_path).read_text(encoding="utf-8"))
     suggestions = session.exec(
         select(Suggestion).where(Suggestion.analysis_id == analysis.id).order_by(Suggestion.group_key, Suggestion.id)
     ).all()
@@ -165,6 +169,49 @@ def apply_corrections_cmd(
                 typer.echo(f"{video.youtube_id}  {changed:4d} trecho(s) corrigido(s)  {video.title[:60]}")
             total += changed
     typer.secho(f"{len(videos)} transcrição(ões) verificada(s), {total} trecho(s) corrigido(s).", fg=typer.colors.GREEN)
+
+
+@cli.command("migrate-to-postgres")
+def migrate_to_postgres(
+    source: Path = typer.Option(Path("data/app.db"), "--source", help="Banco SQLite de origem (só leitura)"),
+    force: bool = typer.Option(False, "--force", help="Apagar o que já existe no PostgreSQL e migrar de novo"),
+) -> None:
+    """Copia o SQLite inteiro (e as fotos principais) para o PostgreSQL de DATABASE_URL."""
+    from app import migrate
+
+    typer.echo(f"Destino: {migrate.settings_summary()}")
+    try:
+        counts = migrate.migrate(source, force, typer.echo)
+    except (RuntimeError, FileNotFoundError) as e:
+        typer.secho(f"Erro: {e}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1) from e
+    typer.echo(f"\n{'tabela':<20}{'SQLite':>10}{'PostgreSQL':>12}")
+    ok = True
+    for c in counts:
+        src = "-" if c.source is None else str(c.source)
+        same = c.source is None or c.source == c.target
+        ok &= same
+        line = f"{c.name:<20}{src:>10}{c.target:>12}"
+        typer.secho(line, fg=None if same else typer.colors.RED)
+    typer.secho("Migração concluída." if ok else "Contagens diferentes!", fg=typer.colors.GREEN if ok else typer.colors.RED)
+    if not ok:
+        raise typer.Exit(1)
+
+
+@cli.command("create-readonly-user")
+def create_readonly_user_cmd(
+    name: str = typer.Option("catalog_reader", "--name"),
+    password: str = typer.Option("", "--password", help="Padrão: CATALOG_READER_PASSWORD do .env"),
+) -> None:
+    """Cria o usuário PostgreSQL só de leitura usado pelo app público."""
+    from app import migrate
+    from app.config import get_settings
+
+    password = password or get_settings().catalog_reader_password
+    if not password:
+        typer.secho("Informe --password ou defina CATALOG_READER_PASSWORD no .env.", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1)
+    migrate.create_readonly_user(name, password, typer.echo)
 
 
 @cli.command()

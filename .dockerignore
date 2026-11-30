@@ -1,0 +1,13 @@
+.env
+.git
+.venv
+.vscode
+data/
+videos/
+cars/
+docs/
+**/__pycache__
+*.pyc
+*.mp4
+*.m4a
+logo2.jpg

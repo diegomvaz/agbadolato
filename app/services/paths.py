@@ -13,7 +13,7 @@ class TranscriptPaths(NamedTuple):
 
 
 def video_dir(youtube_id: str) -> Path:
-    return get_settings().media_dir / "videos" / youtube_id
+    return get_settings().media / "videos" / youtube_id
 
 
 def video_path(youtube_id: str) -> Path:
@@ -35,7 +35,18 @@ def transcript_paths(youtube_id: str) -> TranscriptPaths:
 
 def car_dir(car_id: int) -> Path:
     """Fotos de um carro do catálogo: <MEDIA_DIR>/cars/<car_id>/."""
-    return get_settings().media_dir / "cars" / str(car_id)
+    return get_settings().media / "cars" / str(car_id)
+
+
+def relative_to_media(path: Path) -> str:
+    """Caminho gravado no banco: relativo a MEDIA_DIR e com "/", para valer no Windows e no Linux."""
+    return path.relative_to(get_settings().media).as_posix()
+
+
+def from_media(stored: str) -> Path:
+    """Caminho absoluto de um arquivo gravado no banco (aceita os caminhos absolutos antigos)."""
+    path = Path(stored)
+    return path if path.is_absolute() else get_settings().media / path
 
 
 def atomic_write_text(path: Path, content: str) -> None:

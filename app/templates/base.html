@@ -27,17 +27,19 @@
         <span class="font-semibold text-lg">Coleção AG Badolato</span>
       </a>
       <nav class="flex gap-4 text-sm">
+        {% if is_admin %}
         <a href="/" class="{{ 'text-amber-400 font-medium' if active_nav == 'videos' else 'hover:text-amber-300' }}">Vídeos</a>
         <a href="/jobs" class="{{ 'text-amber-400 font-medium' if active_nav == 'jobs' else 'hover:text-amber-300' }}">Fila</a>
         <a href="/review" class="{{ 'text-amber-400 font-medium' if active_nav == 'review' else 'hover:text-amber-300' }}">
           Revisão{% if review_count %} <span class="badge bg-violet-500 text-white">{{ review_count }}</span>{% endif %}
         </a>
         <span class="text-stone-600">|</span>
+        {% endif %}
         <a href="/cars" class="{{ 'text-amber-400 font-medium' if active_nav == 'cars' else 'hover:text-amber-300' }}">Carros</a>
         <a href="/warehouses" class="{{ 'text-amber-400 font-medium' if active_nav == 'warehouses' else 'hover:text-amber-300' }}">Locais</a>
         <a href="/people" class="{{ 'text-amber-400 font-medium' if active_nav == 'people' else 'hover:text-amber-300' }}">Pessoas</a>
       </nav>
-      <div class="ml-auto text-sm" hx-get="/partials/worker-status" hx-trigger="load, every 3s"></div>
+      {% if is_admin %}<div class="ml-auto text-sm" hx-get="/partials/worker-status" hx-trigger="load, every 3s"></div>{% endif %}
     </div>
   </header>
 

@@ -15,6 +15,7 @@
     {% else %}<p class="text-sm text-stone-500">Nenhum evento com esta pessoa.</p>{% endif %}
   </section>
   <aside>
+    {% if is_admin %}
     <form class="card p-4 space-y-2" hx-post="/people/{{ person.id }}/edit" hx-target="#flash">
       <h2 class="font-semibold">Dados</h2>
       <label class="flex flex-col text-xs text-stone-500 gap-0.5">Nome<input class="input" name="name" value="{{ person.name }}" required></label>
@@ -22,6 +23,7 @@
       <label class="flex flex-col text-xs text-stone-500 gap-0.5">Observações<textarea class="input" name="notes" rows="3">{{ person.notes or '' }}</textarea></label>
       <button class="btn btn-primary">Salvar</button>
     </form>
+    {% else %}{% include "partials/notes_card.html" %}{% endif %}
   </aside>
 </div>
 {% endblock %}

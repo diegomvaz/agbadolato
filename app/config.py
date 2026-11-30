@@ -46,7 +46,7 @@ class Settings(BaseSettings):
         env_file=PROJECT_DIR / ".env", env_file_encoding="utf-8", extra="ignore"
     )
 
-    media_dir: Path
+    media_dir: Path | None = None  # obrigatório no admin; o app público não tem mídia
     channel_url: str = "https://www.youtube.com/agbadolato"
     channel_tabs: str = "videos,streams"
     video_max_height: int = 720
@@ -55,7 +55,10 @@ class Settings(BaseSettings):
     whisper_device: str = "cuda"
     whisper_compute_type: str = "int8_float16"
     whisper_initial_prompt: str = ""
-    db_path: Path = Path("data/app.db")
+    db_path: Path = Path("data/app.db")  # SQLite, usado só quando DATABASE_URL está vazio
+    database_url: str = ""  # ex.: postgresql+psycopg://usuario:senha@127.0.0.1:5432/agbadolato
+    public_mode: bool = False  # só as telas de consulta da coleção, sem edição nem jobs
+    catalog_reader_password: str = ""  # senha do usuário só de leitura do app público (create-readonly-user)
     # fase 2
     anthropic_api_key: SecretStr | None = None
     claude_model: str = "claude-opus-5-5"
@@ -64,7 +67,9 @@ class Settings(BaseSettings):
 
     @field_validator("media_dir")
     @classmethod
-    def _validate_media_dir(cls, value: Path) -> Path:
+    def _validate_media_dir(cls, value: Path | None) -> Path | None:
+        if value is None or str(value) in ("", "."):
+            return None
         value = value.expanduser().resolve()
         if "onedrive" in str(value).lower():
             raise ValueError(
@@ -76,6 +81,13 @@ class Settings(BaseSettings):
     @property
     def tabs(self) -> list[str]:
         return [t.strip() for t in self.channel_tabs.split(",") if t.strip()]
+
+    @property
+    def media(self) -> Path:
+        """MEDIA_DIR, obrigatório para tudo o que lê ou grava vídeos, transcrições e frames."""
+        if self.media_dir is None:
+            raise RuntimeError("MEDIA_DIR não está definido no .env.")
+        return self.media_dir
 
     @property
     def db_file(self) -> Path:

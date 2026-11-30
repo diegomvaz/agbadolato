@@ -9,6 +9,7 @@ from fastapi.templating import Jinja2Templates
 from sqlmodel import Session, func, select
 
 from app import ui
+from app.config import get_settings
 from app.db import get_session, new_session
 from app.models import Video, VideoStatus
 
@@ -18,7 +19,9 @@ SessionDep = Annotated[Session, Depends(get_session)]
 
 
 def _nav_counts(_request: Request) -> dict:
-    """Número de vídeos aguardando revisão, mostrado no menu."""
+    """Número de vídeos aguardando revisão, mostrado no menu (só no admin)."""
+    if get_settings().public_mode:
+        return {"review_count": 0}
     with new_session() as s:
         n = s.exec(select(func.count()).select_from(Video).where(Video.status == VideoStatus.analyzed)).one()
     return {"review_count": n}
@@ -26,6 +29,8 @@ def _nav_counts(_request: Request) -> dict:
 
 templates = Jinja2Templates(directory=APP_DIR / "templates", context_processors=[_nav_counts])
 ui.register(templates.env)
+# nos templates, `is_admin` esconde edição, menus de processamento e status do worker no app público
+templates.env.globals["is_admin"] = not get_settings().public_mode
 
 
 def flash(request: Request, message: str, kind: str = "ok", status_code: int = 200, **headers: str) -> HTMLResponse:

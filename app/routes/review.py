@@ -23,7 +23,7 @@ from app.models import (
     VideoStatus,
     Warehouse,
 )
-from app.services import catalog
+from app.services import catalog, paths
 from app.web import SessionDep, flash, get_video, not_found, templates
 
 router = APIRouter()
@@ -140,7 +140,7 @@ def _summary(analysis: Analysis | None) -> str:
     if analysis is None:
         return ""
     try:
-        with open(analysis.json_path, encoding="utf-8") as f:
+        with open(paths.from_media(analysis.json_path), encoding="utf-8") as f:
             return json.load(f)["output"]["summary"]
     except (OSError, KeyError, ValueError):
         return ""

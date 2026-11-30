@@ -11,11 +11,13 @@
     <div class="w-full aspect-video bg-stone-200 rounded flex items-center justify-center text-stone-400 text-5xl">🚗</div>
     {% endif %}
     {% if not car.cover_photo and row.image %}<p class="text-xs text-stone-500 mt-1">Imagem do vídeo mais recente em que o carro aparece.</p>{% endif %}
+    {% if is_admin %}
     <div class="flex gap-3 mt-1 text-xs">
       <button class="link" onclick="document.getElementById('photo-picker').open = true; document.getElementById('photo-picker').scrollIntoView({behavior: 'smooth'})">Escolher foto</button>
       {% if car.cover_photo %}<button class="text-stone-500 hover:text-red-700" hx-post="/cars/{{ car.id }}/cover"
               hx-confirm="Remover a foto principal? A ficha volta a usar a imagem do vídeo mais recente.">remover foto</button>{% endif %}
     </div>
+    {% endif %}
   </div>
   <div class="flex-1 min-w-0 space-y-2">
     <h1 class="text-2xl font-semibold">{{ row.name }}</h1>
@@ -26,7 +28,7 @@
       {% if car.state_as_of %}<span class="text-xs text-stone-500">desde o vídeo de {{ car.state_as_of|date }}</span>{% endif %}
     </div>
     <p class="text-xs text-stone-500">
-      Status e local vêm do evento mais recente (pela data do vídeo). Para mudá-los, aprove ou remova eventos.
+      Status e local vêm do evento mais recente (pela data do vídeo).{% if is_admin %} Para mudá-los, aprove ou remova eventos.{% endif %}
     </p>
     <div class="text-sm text-stone-600">{{ row.events }} evento(s) em {{ videos|length }} vídeo(s)</div>
   </div>
@@ -34,6 +36,7 @@
 
 <div class="grid lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-6 mt-6">
   <section>
+    {% if is_admin %}
     <details id="photo-picker" class="card p-4 mb-4">
       <summary class="cursor-pointer font-semibold">Escolher foto principal</summary>
       <p class="text-xs text-stone-500 mt-1 mb-3">
@@ -43,6 +46,7 @@
         <p class="text-sm text-stone-500">Carregando…</p>
       </div>
     </details>
+    {% endif %}
 
     <h2 class="text-lg font-semibold mb-3">Linha do tempo</h2>
     {% if timeline %}
@@ -55,6 +59,7 @@
   </section>
 
   <aside class="space-y-4">
+    {% if is_admin %}
     <form class="card p-4 space-y-3" hx-post="/cars/{{ car.id }}/edit" hx-target="#flash">
       <h2 class="font-semibold">Ficha</h2>
       <div class="grid grid-cols-2 gap-2">
@@ -71,35 +76,50 @@
       </label>
       <button class="btn btn-primary">Salvar ficha</button>
     </form>
+    {% else %}
+    <div class="card p-4 space-y-3">
+      <h2 class="font-semibold">Ficha</h2>
+      <dl class="grid grid-cols-2 gap-2 text-sm">
+        {% for key, label in FIELDS.items() if car[key] is not none and car[key] != '' %}
+        <div><dt class="text-xs text-stone-500">{{ label }}</dt><dd>{{ car[key] }}</dd></div>
+        {% endfor %}
+      </dl>
+      {% if car.notes %}<p class="text-sm text-stone-700 whitespace-pre-line">{{ car.notes }}</p>{% endif %}
+    </div>
+    {% endif %}
 
     <div class="card p-4 space-y-2">
-      <h2 class="font-semibold">Aliases</h2>
-      <p class="text-xs text-stone-500">Como o Alexandre chama este carro nos vídeos. Ajudam o Claude a reconhecê-lo.</p>
+      <h2 class="font-semibold">{{ 'Aliases' if is_admin else 'Também chamado de' }}</h2>
+      {% if is_admin %}<p class="text-xs text-stone-500">Como o Alexandre chama este carro nos vídeos. Ajudam o Claude a reconhecê-lo.</p>{% endif %}
       <div class="flex flex-wrap gap-1">
         {% for a in aliases %}
         <span class="badge bg-stone-100 text-stone-700 inline-flex items-center gap-1">
           {{ a.alias }}
-          <button class="text-stone-400 hover:text-red-700" hx-post="/cars/{{ car.id }}/aliases/{{ a.id }}/delete"
-                  hx-target="closest span" hx-swap="outerHTML" aria-label="Remover">✕</button>
+          {% if is_admin %}<button class="text-stone-400 hover:text-red-700" hx-post="/cars/{{ car.id }}/aliases/{{ a.id }}/delete"
+                  hx-target="closest span" hx-swap="outerHTML" aria-label="Remover">✕</button>{% endif %}
         </span>
         {% else %}<span class="text-xs text-stone-500">Nenhum.</span>{% endfor %}
       </div>
+      {% if is_admin %}
       <form class="flex gap-2" hx-post="/cars/{{ car.id }}/aliases">
         <input class="input flex-1" name="alias" placeholder="novo alias, ex.: o Dart vermelho" required>
         <button class="btn btn-secondary btn-sm">Adicionar</button>
       </form>
+      {% endif %}
     </div>
 
     <div class="card p-4 space-y-2">
       <h2 class="font-semibold">Vídeos em que aparece</h2>
       <ul class="text-sm space-y-1">
         {% for video, n in videos %}
-        <li><a href="/videos/{{ video.youtube_id }}" class="link">{{ video.title }}</a>
+        <li><a href="{{ '/videos/' ~ video.youtube_id if is_admin else video.url }}" class="link"
+               {% if not is_admin %}target="_blank" rel="noopener"{% endif %}>{{ video.title }}</a>
           <span class="text-xs text-stone-500">· {{ video.published_at|date }} · {{ n }} evento(s)</span></li>
         {% else %}<li class="text-stone-500">Nenhum.</li>{% endfor %}
       </ul>
     </div>
 
+    {% if is_admin %}
     <details class="card p-4">
       <summary class="cursor-pointer font-semibold">Mesclar com outro carro…</summary>
       <p class="text-xs text-stone-500 mt-2">
@@ -109,6 +129,7 @@
              hx-get="/cars/{{ car.id }}/merge-options" hx-trigger="input changed delay:300ms, focus once" hx-target="#merge-options">
       <div id="merge-options" class="mt-2"></div>
     </details>
+    {% endif %}
   </aside>
 </div>
 {% endblock %}

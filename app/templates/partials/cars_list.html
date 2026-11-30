@@ -1,7 +1,7 @@
 <div id="cars-list">
   {% if not rows %}
   <div class="card p-8 text-center text-stone-500">
-    Nenhum carro encontrado. Os carros entram no catálogo quando você aprova um vídeo na tela <a href="/review" class="link">Revisão</a>.
+    Nenhum carro encontrado.{% if is_admin %} Os carros entram no catálogo quando você aprova um vídeo na tela <a href="/review" class="link">Revisão</a>.{% endif %}
   </div>
   {% elif view == 'table' %}
   <div class="card overflow-x-auto">

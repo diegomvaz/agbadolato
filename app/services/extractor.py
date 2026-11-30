@@ -636,7 +636,7 @@ def analyze(
         cost_usd=analysis_cost,
         duration_s=result.duration_s,
         stop_reason=result.stop_reason,
-        json_path=str(json_path),
+        json_path=paths.relative_to_media(json_path),
     )
     session.add(analysis)
     session.flush()

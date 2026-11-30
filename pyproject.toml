@@ -4,13 +4,20 @@ version = "0.1.0"
 description = "Catálogo da coleção de carros antigos do canal AG Badolato"
 readme = "README.md"
 requires-python = ">=3.12"
+# o necessário para o app público (consulta da coleção)
 dependencies = [
     "fastapi[standard]>=0.115",
     "sqlmodel>=0.0.22",
     "pydantic-settings>=2.6",
+    "psycopg[binary]>=3.2",
+    "typer>=0.15",
+]
+
+[dependency-groups]
+# admin (PC): download, transcrição e análise. Fica fora da imagem Docker do app público.
+admin = [
     "yt-dlp[default]>=2025.10.22",
     "faster-whisper>=1.1.1",
-    "typer>=0.15",
     # DLLs do CUDA 12 / cuDNN 9 usadas pelo ctranslate2 (faster-whisper) no Windows
     "nvidia-cublas-cu12>=12.4; sys_platform == 'win32'",
     "nvidia-cudnn-cu12>=9,<10; sys_platform == 'win32'",
@@ -19,3 +26,5 @@ dependencies = [
 
 [tool.uv]
 package = false
+# `uv run` / `uv sync` no PC instalam o admin; o Dockerfile usa --no-default-groups
+default-groups = ["admin"]

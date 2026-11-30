@@ -1,0 +1,37 @@
+# Banco PostgreSQL + app público (só consulta da coleção).
+# O admin (download, transcrição, análise, revisão) roda no PC com `uv run` e aponta
+# DATABASE_URL para este mesmo banco. As senhas vêm do .env (veja o .env.example).
+name: agbadolato
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: agbadolato
+      POSTGRES_USER: agbadolato
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"  # só o próprio PC (admin) acessa
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agbadolato -d agbadolato"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  web:
+    build: .
+    restart: unless-stopped
+    environment:
+      PUBLIC_MODE: "true"
+      DATABASE_URL: postgresql+psycopg://catalog_reader:${CATALOG_READER_PASSWORD:?defina CATALOG_READER_PASSWORD no .env}@db:5432/agbadolato
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8000"
+
+volumes:
+  pgdata:

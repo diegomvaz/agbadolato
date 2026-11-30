@@ -5,7 +5,6 @@ ou por edição manual. As funções desta camada não fazem commit; quem chama 
 exceto as operações de alto nível (approve_video, reject_analysis, relink_group, merge_cars).
 """
 
-import shutil
 import unicodedata
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -20,6 +19,7 @@ from app.models import (
     CarAlias,
     CarEvent,
     CarEventPerson,
+    CarPhoto,
     CarStatus,
     EventType,
     Person,
@@ -31,7 +31,6 @@ from app.models import (
     Warehouse,
     now,
 )
-from app.services import paths
 
 CAR_FIELDS = ("make", "model", "version", "year", "color", "nickname", "plate")
 
@@ -520,14 +519,19 @@ def merge_cars(session: Session, keep: Car, remove: Car) -> None:
     for k in (*CAR_FIELDS, "chassis", "notes"):
         if getattr(keep, k) in (None, "") and getattr(remove, k) not in (None, ""):
             setattr(keep, k, getattr(remove, k))
-    if not keep.cover_photo and remove.cover_photo:
-        # a foto fica na pasta do carro removido: copia para a pasta do que fica
-        source = paths.car_dir(remove.id) / remove.cover_photo
-        if source.exists():
-            target = paths.car_dir(keep.id) / remove.cover_photo
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, target)
+    removed_photo = session.get(CarPhoto, remove.id)
+    if removed_photo is not None:
+        if session.get(CarPhoto, keep.id) is None:
+            session.add(
+                CarPhoto(
+                    car_id=keep.id,
+                    content=removed_photo.content,
+                    mime=removed_photo.mime,
+                    source=removed_photo.source,
+                )
+            )
             keep.cover_photo = remove.cover_photo
+        session.delete(removed_photo)
     keep_aliases = {normalize(a.alias) for a in session.exec(select(CarAlias).where(CarAlias.car_id == keep.id))}
     for a in session.exec(select(CarAlias).where(CarAlias.car_id == remove.id)).all():
         if normalize(a.alias) in keep_aliases:

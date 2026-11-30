@@ -1,17 +1,20 @@
-"""Catálogo: carros (galeria/tabela), ficha com linha do tempo, locais e pessoas (marco 6)."""
+"""Catálogo (leitura): carros (galeria/tabela), ficha com linha do tempo, locais e pessoas.
+
+Estas são as únicas rotas do app público (PUBLIC_MODE). Edição, mesclagem e escolha de fotos
+ficam em `catalog_admin.py`. Este módulo não importa nada de download, transcrição ou IA.
+"""
 
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date
-from typing import Annotated
 
-from fastapi import APIRouter, Form, Request
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi import APIRouter, Request
+from fastapi.responses import HTMLResponse, Response
 from sqlmodel import Session, func, select
 
-from app.models import Car, CarAlias, CarEvent, CarEventPerson, CarStatus, Person, Video, Warehouse, now
-from app.services import catalog, frames
-from app.web import SessionDep, flash, not_found, templates
+from app.models import Car, CarAlias, CarEvent, CarEventPerson, CarPhoto, CarStatus, Person, Video, Warehouse
+from app.services import catalog
+from app.web import SessionDep, not_found, templates
 
 router = APIRouter()
 
@@ -40,6 +43,11 @@ class CarRow:
     image: str | None
 
 
+def photo_url(car_id: int, updated_at) -> str:
+    """URL da foto principal; o parâmetro `v` muda quando a foto muda (cache longo no navegador)."""
+    return f"/cars/{car_id}/photo?v={int(updated_at.timestamp())}"
+
+
 def _car_rows(session: Session, cars: list[Car]) -> list[CarRow]:
     """Dados de exibição: local, nº de eventos, data da última atualização e imagem."""
     if not cars:
@@ -52,6 +60,12 @@ def _car_rows(session: Session, cars: list[Car]) -> list[CarRow]:
             select(CarEvent.car_id, func.count(CarEvent.id), func.max(CarEvent.event_date))
             .where(CarEvent.car_id.in_(ids))
             .group_by(CarEvent.car_id)
+        )
+    }
+    photos = {
+        car_id: photo_url(car_id, updated_at)
+        for car_id, updated_at in session.exec(
+            select(CarPhoto.car_id, CarPhoto.updated_at).where(CarPhoto.car_id.in_(ids))
         )
     }
     # sem foto escolhida, usa a thumbnail do vídeo mais recente em que o carro aparece
@@ -70,7 +84,7 @@ def _car_rows(session: Session, cars: list[Car]) -> list[CarRow]:
             warehouse=warehouses.get(c.warehouse_id),
             events=stats.get(c.id, (0, None))[0],
             last_date=stats.get(c.id, (0, None))[1],
-            image=f"/media/cars/{c.id}/{c.cover_photo}" if c.cover_photo else thumbs.get(c.id),
+            image=photos.get(c.id) or thumbs.get(c.id),
         )
         for c in cars
     ]
@@ -118,26 +132,6 @@ def _get_car(session: Session, car_id: int) -> Car | None:
     return session.get(Car, car_id)
 
 
-# ---------- carros ----------
-
-
-@router.get("/cars", response_class=HTMLResponse)
-def cars_page(request: Request, session: SessionDep):
-    makes = sorted({m for m in session.exec(select(Car.make)) if m})
-    warehouses = session.exec(select(Warehouse).order_by(Warehouse.name)).all()
-    counts = dict(session.exec(select(Car.status, func.count()).group_by(Car.status)).all())
-    context = {
-        "active_nav": "cars",
-        "makes": makes,
-        "warehouses": warehouses,
-        "statuses": list(CarStatus),
-        "counts": counts,
-        "total": sum(counts.values()),
-        **_cars_context(session, "", "", "", "", "gallery"),
-    }
-    return templates.TemplateResponse(request, "cars.html", context)
-
-
 def _cars_context(session: Session, q: str, status: str, warehouse: str, make: str, view: str) -> dict:
     stmt = select(Car)
     if status:
@@ -161,6 +155,26 @@ def _cars_context(session: Session, q: str, status: str, warehouse: str, make: s
     return {"rows": _car_rows(session, cars), "view": view if view in ("gallery", "table") else "gallery"}
 
 
+# ---------- carros ----------
+
+
+@router.get("/cars", response_class=HTMLResponse)
+def cars_page(request: Request, session: SessionDep):
+    makes = sorted({m for m in session.exec(select(Car.make)) if m})
+    warehouses = session.exec(select(Warehouse).order_by(Warehouse.name)).all()
+    counts = dict(session.exec(select(Car.status, func.count()).group_by(Car.status)).all())
+    context = {
+        "active_nav": "cars",
+        "makes": makes,
+        "warehouses": warehouses,
+        "statuses": list(CarStatus),
+        "counts": counts,
+        "total": sum(counts.values()),
+        **_cars_context(session, "", "", "", "", "gallery"),
+    }
+    return templates.TemplateResponse(request, "cars.html", context)
+
+
 @router.get("/partials/cars", response_class=HTMLResponse)
 def cars_partial(
     request: Request,
@@ -174,36 +188,6 @@ def cars_partial(
     return templates.TemplateResponse(
         request, "partials/cars_list.html", _cars_context(session, q, status, warehouse, make, view)
     )
-
-
-@router.get("/cars/new", response_class=HTMLResponse)
-def car_new_page(request: Request):
-    return templates.TemplateResponse(
-        request, "car_new.html", {"active_nav": "cars", "FIELDS": EDITABLE_FIELDS}
-    )
-
-
-def _apply_form(car: Car, form) -> None:
-    for key in EDITABLE_FIELDS:
-        if key in form:
-            value = str(form[key]).strip() or None
-            if key == "year":
-                value = int(value) if value and value.isdigit() else None
-            setattr(car, key, value)
-    if "notes" in form:
-        car.notes = str(form["notes"]).strip() or None
-    car.updated_at = now()
-
-
-@router.post("/cars/new")
-async def car_create(request: Request, session: SessionDep):
-    car = Car()
-    _apply_form(car, await request.form())
-    if not any(getattr(car, k) for k in EDITABLE_FIELDS):
-        return flash(request, "Preencha pelo menos um campo.", "error")
-    session.add(car)
-    session.commit()
-    return Response(headers={"HX-Redirect": f"/cars/{car.id}"})
 
 
 @router.get("/cars/{car_id}", response_class=HTMLResponse)
@@ -233,119 +217,16 @@ def car_page(request: Request, session: SessionDep, car_id: int):
     return templates.TemplateResponse(request, "car.html", context)
 
 
-@router.post("/cars/{car_id}/edit", response_class=HTMLResponse)
-async def car_edit(request: Request, session: SessionDep, car_id: int):
-    car = _get_car(session, car_id)
-    if car is None:
+@router.get("/cars/{car_id}/photo")
+def car_photo(request: Request, session: SessionDep, car_id: int):
+    photo = session.get(CarPhoto, car_id)
+    if photo is None:
         return not_found(request)
-    _apply_form(car, await request.form())
-    session.add(car)
-    session.commit()
-    return flash(request, "Ficha salva.")
-
-
-@router.post("/cars/{car_id}/aliases", response_class=HTMLResponse)
-def alias_add(request: Request, session: SessionDep, car_id: int, alias: Annotated[str, Form()]):
-    car = _get_car(session, car_id)
-    if car is None:
-        return not_found(request)
-    alias = alias.strip()
-    existing = {catalog.normalize(a.alias) for a in session.exec(select(CarAlias).where(CarAlias.car_id == car.id))}
-    if alias and catalog.normalize(alias) not in existing:
-        session.add(CarAlias(car_id=car.id, alias=alias))
-        session.commit()
-    return Response(headers={"HX-Refresh": "true"})
-
-
-@router.post("/cars/{car_id}/aliases/{alias_id}/delete", response_class=HTMLResponse)
-def alias_delete(request: Request, session: SessionDep, car_id: int, alias_id: int):
-    alias = session.get(CarAlias, alias_id)
-    if alias is not None and alias.car_id == car_id:
-        session.delete(alias)
-        session.commit()
-    return HTMLResponse("")
-
-
-@router.post("/events/{event_id}/delete", response_class=HTMLResponse)
-def event_delete(request: Request, session: SessionDep, event_id: int):
-    event = session.get(CarEvent, event_id)
-    if event is None:
-        return not_found(request)
-    catalog.delete_event(session, event)
-    return Response(headers={"HX-Refresh": "true"})
-
-
-@router.get("/cars/{car_id}/merge-options", response_class=HTMLResponse)
-def merge_options(request: Request, session: SessionDep, car_id: int, q: str = ""):
-    car = _get_car(session, car_id)
-    if car is None:
-        return not_found(request)
-    ctx = _cars_context(session, q, "", "", "", "table")
-    rows = [r for r in ctx["rows"] if r.car.id != car.id][:15]
-    return templates.TemplateResponse(request, "partials/merge_options.html", {"car": car, "rows": rows, "q": q})
-
-
-@router.post("/cars/{car_id}/merge", response_class=HTMLResponse)
-def merge(request: Request, session: SessionDep, car_id: int, other_id: Annotated[int, Form()]):
-    keep, remove = _get_car(session, car_id), _get_car(session, other_id)
-    if keep is None or remove is None:
-        return not_found(request)
-    try:
-        catalog.merge_cars(session, keep, remove)
-    except catalog.ReviewError as e:
-        return flash(request, str(e), "error")
-    return Response(headers={"HX-Refresh": "true"})
-
-
-# ---------- fotos (frames do vídeo local) ----------
-
-
-@router.get("/cars/{car_id}/frames", response_class=HTMLResponse)
-def car_frames(request: Request, session: SessionDep, car_id: int):
-    """Grade de frames candidatos; as imagens são extraídas sob demanda por car_frame."""
-    car = _get_car(session, car_id)
-    if car is None:
-        return not_found(request)
-    return templates.TemplateResponse(
-        request, "partials/car_frames.html", {"car": car, "groups": frames.candidates(session, car)}
-    )
-
-
-@router.get("/cars/{car_id}/frame/{name}")
-def car_frame(request: Request, session: SessionDep, car_id: int, name: str):
-    match = frames.FRAME_NAME.match(name)
-    if match is None or _get_car(session, car_id) is None:
-        return not_found(request)
-    path = frames.extract_frame(car_id, match["yid"], int(match["t"]))
-    if path is None:
-        return not_found(request)
-    return FileResponse(path, media_type="image/jpeg")
-
-
-@router.post("/cars/{car_id}/cover", response_class=HTMLResponse)
-def car_cover(request: Request, session: SessionDep, car_id: int, frame: Annotated[str, Form()] = ""):
-    car = _get_car(session, car_id)
-    if car is None:
-        return not_found(request)
-    if frame:
-        match = frames.FRAME_NAME.match(frame)
-        if match is None or frames.extract_frame(car_id, match["yid"], int(match["t"])) is None:
-            return flash(request, "Não foi possível extrair este frame do vídeo.", "error")
-        car.cover_photo = f"frames/{frame}"
-    else:
-        car.cover_photo = None  # volta a usar a thumbnail do vídeo mais recente
-    car.updated_at = now()
-    session.add(car)
-    session.commit()
-    return Response(headers={"HX-Refresh": "true"})
-
-
-@router.get("/media/cars/{car_id}/{relative:path}")
-def car_media(request: Request, car_id: int, relative: str):
-    path = frames.media_file(car_id, relative)
-    if path is None:
-        return not_found(request)
-    return FileResponse(path)
+    etag = f'"{car_id}-{int(photo.updated_at.timestamp())}"'
+    headers = {"ETag": etag, "Cache-Control": "public, max-age=31536000, immutable"}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
+    return Response(photo.content, media_type=photo.mime, headers=headers)
 
 
 # ---------- locais (galpões, museu, oficinas…) ----------
@@ -389,27 +270,6 @@ def warehouse_page(request: Request, session: SessionDep, warehouse_id: int):
     )
 
 
-@router.post("/warehouses/{warehouse_id}/edit", response_class=HTMLResponse)
-def warehouse_edit(
-    request: Request,
-    session: SessionDep,
-    warehouse_id: int,
-    name: Annotated[str, Form()],
-    notes: Annotated[str, Form()] = "",
-):
-    warehouse = session.get(Warehouse, warehouse_id)
-    if warehouse is None:
-        return not_found(request)
-    name = name.strip()
-    clash = session.exec(select(Warehouse).where(Warehouse.name == name, Warehouse.id != warehouse.id)).first()
-    if not name or clash:
-        return flash(request, "Nome vazio ou já usado por outro local.", "error")
-    warehouse.name, warehouse.notes = name, notes.strip() or None
-    session.add(warehouse)
-    session.commit()
-    return flash(request, "Local salvo.")
-
-
 # ---------- pessoas ----------
 
 
@@ -440,25 +300,3 @@ def person_page(request: Request, session: SessionDep, person_id: int):
         "person.html",
         {"active_nav": "people", "person": person, "timeline": _timeline(session, events, with_car=True)},
     )
-
-
-@router.post("/people/{person_id}/edit", response_class=HTMLResponse)
-def person_edit(
-    request: Request,
-    session: SessionDep,
-    person_id: int,
-    name: Annotated[str, Form()],
-    role: Annotated[str, Form()] = "",
-    notes: Annotated[str, Form()] = "",
-):
-    person = session.get(Person, person_id)
-    if person is None:
-        return not_found(request)
-    name = name.strip()
-    clash = session.exec(select(Person).where(Person.name == name, Person.id != person.id)).first()
-    if not name or clash:
-        return flash(request, "Nome vazio ou já usado por outra pessoa.", "error")
-    person.name, person.role, person.notes = name, role.strip() or None, notes.strip() or None
-    session.add(person)
-    session.commit()
-    return flash(request, "Pessoa salva.")

@@ -1,0 +1,8 @@
+{# observações de um local ou pessoa no app público (sem formulário de edição) #}
+{% set obj = warehouse or person %}
+{% if obj.notes %}
+<div class="card p-4 space-y-2">
+  <h2 class="font-semibold">Observações</h2>
+  <p class="text-sm text-stone-700 whitespace-pre-line">{{ obj.notes }}</p>
+</div>
+{% endif %}
