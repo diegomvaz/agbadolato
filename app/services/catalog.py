@@ -121,6 +121,32 @@ def get_or_create_warehouse(session: Session, name: str) -> Warehouse:
     return w
 
 
+def merge_warehouses(session: Session, keep: Warehouse, remove: Warehouse) -> int:
+    """Junta dois locais duplicados: carros, eventos e sugestões de `remove` passam para `keep`.
+
+    Devolve quantos carros mudaram de local. Faz commit.
+    """
+    if keep.id == remove.id:
+        raise ReviewError("Escolha dois locais diferentes.")
+    cars = set(session.exec(select(Car.id).where(Car.warehouse_id == remove.id)).all())
+    cars |= set(session.exec(select(CarEvent.car_id).where(CarEvent.new_warehouse_id == remove.id)).all())
+    session.execute(update(CarEvent).where(CarEvent.new_warehouse_id == remove.id).values(new_warehouse_id=keep.id))
+    session.execute(
+        update(Suggestion)
+        .where(Suggestion.kind == SuggestionKind.new_warehouse, Suggestion.result_id == remove.id)
+        .values(result_id=keep.id)
+    )
+    if not keep.notes and remove.notes:
+        keep.notes = remove.notes
+        session.add(keep)
+    session.flush()
+    recompute_car_state(session, cars)  # o local atual vem dos eventos, que agora apontam para `keep`
+    session.flush()
+    session.delete(remove)
+    session.commit()
+    return len(cars)
+
+
 def get_or_create_person(session: Session, name: str, role: str | None = None) -> Person:
     key = normalize(name)
     for p in session.exec(select(Person)):

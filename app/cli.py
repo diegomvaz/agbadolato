@@ -171,6 +171,34 @@ def apply_corrections_cmd(
     typer.secho(f"{len(videos)} transcrição(ões) verificada(s), {total} trecho(s) corrigido(s).", fg=typer.colors.GREEN)
 
 
+@cli.command("merge-warehouses")
+def merge_warehouses_cmd(
+    keep_id: int = typer.Argument(..., help="Local que fica"),
+    remove_ids: list[int] = typer.Argument(..., help="Locais duplicados que serão unidos ao primeiro e excluídos"),
+) -> None:
+    """Une locais duplicados: carros e eventos passam para o primeiro, os outros são excluídos."""
+    from app.models import Warehouse
+    from app.services.catalog import ReviewError, merge_warehouses
+
+    with new_session() as session:
+        keep = session.get(Warehouse, keep_id)
+        if keep is None:
+            typer.secho(f"Local #{keep_id} não existe.", fg=typer.colors.RED, err=True)
+            raise typer.Exit(1)
+        for rid in remove_ids:
+            remove = session.get(Warehouse, rid)
+            if remove is None:
+                typer.secho(f"Local #{rid} não existe; pulado.", fg=typer.colors.YELLOW)
+                continue
+            name = remove.name
+            try:
+                n = merge_warehouses(session, keep, remove)
+            except ReviewError as e:
+                typer.secho(f"Erro: {e}", fg=typer.colors.RED, err=True)
+                raise typer.Exit(1) from e
+            typer.echo(f'"{name}" → "{keep.name}" ({n} carro(s) afetado(s))')
+
+
 @cli.command("migrate-to-postgres")
 def migrate_to_postgres(
     source: Path = typer.Option(Path("data/app.db"), "--source", help="Banco SQLite de origem (só leitura)"),
