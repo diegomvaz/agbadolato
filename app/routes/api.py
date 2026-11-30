@@ -33,6 +33,7 @@ def _video(v: Video) -> schemas.VideoRef:
         url=v.url,
         thumbnail=v.thumbnail_url,
         published_at=v.published_at.date() if v.published_at else None,
+        duration_s=v.duration_s,
     )
 
 

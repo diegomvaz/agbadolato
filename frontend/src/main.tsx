@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { createBrowserRouter, RouterProvider } from "react-router";
 import { NotFoundError } from "./api";
 import { Layout } from "./components/Layout";
+import { PlayerProvider } from "./components/Player";
 import { NotFound } from "./components/ui";
 import { Car } from "./pages/Car";
 import { Cars } from "./pages/Cars";
@@ -43,7 +44,9 @@ const router = createBrowserRouter([
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
+      <PlayerProvider>
+        <RouterProvider router={router} />
+      </PlayerProvider>
     </QueryClientProvider>
   </StrictMode>,
 );

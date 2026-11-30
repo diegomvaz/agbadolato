@@ -59,6 +59,7 @@ class VideoRef(BaseModel):
     url: str
     thumbnail: str | None
     published_at: date | None
+    duration_s: int | None  # para a régua de citações no vídeo
 
 
 class TimelineEvent(BaseModel):

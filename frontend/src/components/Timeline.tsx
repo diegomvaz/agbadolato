@@ -1,24 +1,47 @@
 import { Link } from "react-router";
 import type { TimelineEvent } from "../api";
 import { EVENT, formatDate, formatTime } from "../format";
+import { playFromEvent, usePlayer } from "./Player";
 import { CarImage, PlaceBadge, StatusBadge } from "./ui";
 
 /** Linha do tempo vertical. Com `showCar`, cada item mostra de qual carro é (locais, pessoas, início). */
-export function Timeline({ events, showCar = false }: { events: TimelineEvent[]; showCar?: boolean }) {
+export function Timeline({ events, showCar = false, showVideo = true }: { events: TimelineEvent[]; showCar?: boolean; showVideo?: boolean }) {
   if (!events.length) return <p className="text-sm text-stone-500">Nenhuma atualização registrada.</p>;
   return (
     <ol className="relative space-y-6 border-l-2 border-stone-200 pl-6 sm:pl-8">
       {events.map((e) => (
-        <TimelineItem key={e.id} event={e} showCar={showCar} />
+        <TimelineItem key={e.id} event={e} showCar={showCar} showVideo={showVideo} />
       ))}
     </ol>
   );
 }
 
-function TimelineItem({ event: e, showCar }: { event: TimelineEvent; showCar: boolean }) {
+/** Botão "▶ 6:17" que toca o vídeo na página (Ctrl+clique abre no YouTube). */
+export function PlayButton({ event: e, label, withThumb = false }: { event: TimelineEvent; label?: string; withThumb?: boolean }) {
+  const player = usePlayer();
+  return (
+    <a
+      href={e.link}
+      target="_blank"
+      rel="noopener"
+      onClick={player.onLinkClick(playFromEvent(e))}
+      className="inline-flex shrink-0 items-center gap-2 rounded-full bg-stone-900 py-1 pl-1 pr-3 text-xs font-medium text-white hover:bg-red-600"
+      title={`Assistir “${e.video.title}” a partir de ${formatTime(e.timestamp_s)}`}
+    >
+      {withThumb && e.video.thumbnail ? (
+        <img src={e.video.thumbnail} alt="" className="h-6 w-10 rounded-full object-cover" />
+      ) : (
+        <span className="pl-1.5" />
+      )}
+      ▶ {label ?? `Assistir em ${formatTime(e.timestamp_s)}`}
+    </a>
+  );
+}
+
+function TimelineItem({ event: e, showCar, showVideo }: { event: TimelineEvent; showCar: boolean; showVideo: boolean }) {
   const kind = EVENT[e.type];
   return (
-    <li className="relative">
+    <li className="relative" id={`evento-${e.id}`}>
       <span className="absolute -left-[39px] top-0 flex h-8 w-8 items-center justify-center rounded-full bg-white text-sm shadow ring-2 ring-stone-200 sm:-left-[47px]">
         {kind.icon}
       </span>
@@ -44,17 +67,8 @@ function TimelineItem({ event: e, showCar }: { event: TimelineEvent; showCar: bo
         </blockquote>
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <a
-            href={e.link}
-            target="_blank"
-            rel="noopener"
-            className="group inline-flex items-center gap-2 rounded-full bg-stone-900 py-1 pl-1 pr-3 text-xs font-medium text-white hover:bg-red-600"
-            title={e.video.title}
-          >
-            {e.video.thumbnail && <img src={e.video.thumbnail} alt="" className="h-6 w-10 rounded-full object-cover" />}
-            ▶ Assistir em {formatTime(e.timestamp_s)}
-          </a>
-          <span className="line-clamp-1 text-xs text-stone-500">{e.video.title}</span>
+          <PlayButton event={e} withThumb={showVideo} />
+          {showVideo && <span className="line-clamp-1 text-xs text-stone-500">{e.video.title}</span>}
         </div>
 
         {e.people.length > 0 && (

@@ -61,6 +61,7 @@ export interface VideoRef {
   url: string;
   thumbnail: string | null;
   published_at: string | null;
+  duration_s: number | null;
 }
 
 export interface TimelineEvent {

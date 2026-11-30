@@ -50,3 +50,8 @@ export function useTitle(title: string | undefined) {
     document.title = title ? `${title} · Coleção AG Badolato` : "Coleção AG Badolato";
   }, [title]);
 }
+
+/** "julho de 2026" -> "Julho de 2026" (só a primeira letra; o CSS `capitalize` faria "Julho De 2026") */
+export function capitalize(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}

@@ -36,7 +36,7 @@ export function Cars() {
         else next.delete(key);
         return next;
       },
-      { replace: true },
+      { replace: true, preventScrollReset: true }, // filtros na URL não devem voltar a página ao topo
     );
   }
 
@@ -125,7 +125,7 @@ export function Cars() {
                 <button
                   onClick={() => {
                     setQ("");
-                    setParams({}, { replace: true });
+                    setParams({}, { replace: true, preventScrollReset: true });
                   }}
                   className="font-medium text-brass-600 hover:underline"
                 >
