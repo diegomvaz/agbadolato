@@ -12,11 +12,11 @@ export function Home() {
 
   // destaque: carros com foto escolhida e mais atualizações
   const featured = (cars.data ?? [])
-    .filter((c) => c.image?.startsWith("/api/"))
+    .filter((c) => c.image)
     .sort((a, b) => b.events - a.events)
     .slice(0, 4);
-  // fundo do topo: só as fotos escolhidas (as miniaturas do YouTube têm texto e rostos demais)
-  const mosaic = (cars.data ?? []).filter((c) => c.image?.startsWith("/api/")).slice(0, 18);
+  // fundo do topo: as fotos escolhidas (a API só manda essas)
+  const mosaic = (cars.data ?? []).filter((c) => c.image).slice(0, 18);
 
   return (
     <>

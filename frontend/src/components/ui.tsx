@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { NotFoundError, type CarStatus } from "../api";
-import { STATUS, largeImage } from "../format";
+import { STATUS } from "../format";
+import { CarPlaceholder } from "./CarPlaceholder";
 
 /** Selo de status. "Sem status" (unknown) não informa nada, então não aparece. */
 export function StatusBadge({ status, size = "sm" }: { status: CarStatus; size?: "sm" | "md" }) {
@@ -30,26 +31,14 @@ export function PlaceBadge({ id, name }: { id: number; name: string }) {
   );
 }
 
-/** Foto do carro. Com `large`, pede a miniatura do YouTube em alta e volta para a original se não existir. */
-export function CarImage({ src, alt, className = "", large = false }: { src: string | null; alt: string; className?: string; large?: boolean }) {
+/**
+ * Foto escolhida do carro. Sem ela (ou se falhar ao carregar), mostra a ilustração neutra;
+ * `caption` acrescenta "Foto em breve" nos tamanhos grandes (cartões e ficha).
+ */
+export function CarImage({ src, alt, className = "", caption = false }: { src: string | null; alt: string; className?: string; caption?: boolean }) {
   const [failed, setFailed] = useState(false);
-  const wanted = large && !failed ? largeImage(src) : src;
-  if (!wanted) {
-    return (
-      <div className={`flex items-center justify-center bg-gradient-to-br from-stone-200 to-stone-300 text-5xl ${className}`}>
-        <span className="opacity-40">🚗</span>
-      </div>
-    );
-  }
-  return (
-    <img
-      src={wanted}
-      alt={alt}
-      loading="lazy"
-      className={`object-cover ${className}`}
-      onError={() => wanted !== src && setFailed(true)}
-    />
-  );
+  if (!src || failed) return <CarPlaceholder className={className} caption={caption} />;
+  return <img src={src} alt={alt} loading="lazy" className={`object-cover ${className}`} onError={() => setFailed(true)} />;
 }
 
 export function PageHeader({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children?: ReactNode }) {

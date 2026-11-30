@@ -20,7 +20,8 @@ class CarRow:
     warehouse: str | None
     events: int
     last_date: date | None
-    image: str | None
+    image: str | None  # foto escolhida ou, sem ela, a miniatura do vídeo mais recente (telas do admin)
+    photo: str | None  # só a foto escolhida (API pública: sem ela, o site mostra uma ilustração neutra)
 
 
 @dataclass
@@ -75,6 +76,7 @@ def car_rows(session: Session, cars: list[Car]) -> list[CarRow]:
             events=stats.get(c.id, (0, None))[0],
             last_date=stats.get(c.id, (0, None))[1],
             image=photos.get(c.id) or thumbs.get(c.id),
+            photo=photos.get(c.id),
         )
         for c in cars
     ]

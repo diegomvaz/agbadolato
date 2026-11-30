@@ -43,12 +43,13 @@ export function Car() {
       <section className="relative overflow-hidden bg-ink text-white">
         {c.image && <img src={c.image} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-30 blur-2xl" />}
         <div className="container-page relative grid items-center gap-8 py-10 lg:grid-cols-[1.2fr_1fr] lg:py-14">
-          <CarImage src={c.image} large alt={c.name} className="aspect-video w-full rounded-2xl shadow-2xl ring-1 ring-white/10" />
+          <CarImage src={c.image} caption alt={c.name} className="aspect-video w-full rounded-2xl shadow-2xl ring-1 ring-white/10" />
           <div>
             <Link to="/carros" className="text-sm text-stone-400 hover:text-white">
               ← Todos os carros
             </Link>
-            <p className="mt-4 text-sm font-medium uppercase tracking-[0.2em] text-brass-400">{c.make}</p>
+            {/* a marca em destaque só quando o título não é só ela (ex.: "Buick" sem modelo) */}
+            {c.make && carTitle(c) !== c.make && <p className="mt-4 text-sm font-medium uppercase tracking-[0.2em] text-brass-400">{c.make}</p>}
             <h1 className="mt-1 text-4xl font-bold leading-tight sm:text-5xl">{carTitle(c)}</h1>
             {c.nickname && <p className="mt-2 font-display text-xl italic text-stone-300">“{c.nickname}”</p>}
             <div className="mt-5 flex flex-wrap items-center gap-2">

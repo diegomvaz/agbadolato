@@ -50,7 +50,7 @@ class CarCard(BaseModel):
     warehouse: Ref | None
     events: int
     last_date: date | None
-    image: str | None
+    image: str | None  # foto escolhida (/api/cars/<id>/photo) ou null
 
 
 class VideoRef(BaseModel):

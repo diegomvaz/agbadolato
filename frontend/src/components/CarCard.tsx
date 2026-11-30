@@ -15,7 +15,7 @@ export function CarCard({ car }: { car: Car }) {
       className="group flex flex-col overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-stone-200 transition hover:-translate-y-0.5 hover:shadow-lg hover:ring-brass-400"
     >
       <div className="relative aspect-[4/3] overflow-hidden">
-        <CarImage src={car.image} large alt={car.name} className="h-full w-full transition duration-500 group-hover:scale-105" />
+        <CarImage src={car.image} caption alt={car.name} className="h-full w-full transition duration-500 group-hover:scale-105" />
         <div className="absolute left-3 top-3">
           <StatusBadge status={car.status} />
         </div>

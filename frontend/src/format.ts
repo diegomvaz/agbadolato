@@ -41,14 +41,6 @@ export function formatTime(seconds: number): string {
   return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
 }
 
-/**
- * Miniatura do YouTube em alta (1280×720, 16:9). A `hqdefault` tem tarjas pretas; a `hq720` não,
- * mas não existe em todo vídeo antigo: o <CarImage> volta para a original se ela falhar.
- */
-export function largeImage(url: string | null): string | null {
-  return url?.replace("/mqdefault.jpg", "/hq720.jpg") ?? null;
-}
-
 export function plural(n: number, one: string, many: string): string {
   return `${n.toLocaleString("pt-BR")} ${n === 1 ? one : many}`;
 }

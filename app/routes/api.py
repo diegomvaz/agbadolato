@@ -55,7 +55,7 @@ def _card(r: views.CarRow) -> schemas.CarCard:
         warehouse=schemas.Ref(id=c.warehouse_id, name=r.warehouse) if c.warehouse_id and r.warehouse else None,
         events=r.events,
         last_date=r.last_date,
-        image=r.image,
+        image=r.photo,  # só a foto escolhida; sem ela, o frontend mostra uma ilustração
     )
 
 
@@ -66,7 +66,7 @@ def _timeline(session: Session, events: list[CarEvent], with_car: bool = False) 
 def _timeline_items(session: Session, items: list[views.TimelineItem], with_car: bool) -> list[schemas.TimelineEvent]:
     images = {}
     if with_car:
-        images = {r.car.id: r.image for r in views.car_rows(session, [i.car for i in items if i.car])}
+        images = {r.car.id: r.photo for r in views.car_rows(session, [i.car for i in items if i.car])}
     return [
         schemas.TimelineEvent(
             id=i.event.id,
