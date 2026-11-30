@@ -1,19 +1,19 @@
-"""App web (FastAPI + Jinja2 + HTMX).
+"""App web (FastAPI).
 
-Com PUBLIC_MODE=true, só as telas de consulta da coleção são registradas (app público, em Docker).
-Sem ele, é o app de administração completo, que roda no PC.
+- Admin (PC, PUBLIC_MODE=false): telas HTMX + Jinja2 de tudo, e a API JSON `/api`.
+- Público (container `api`, PUBLIC_MODE=true): só a API JSON `/api`, somente leitura. As telas públicas
+  são o frontend React (`frontend/`), servido pelo nginx, que encaminha `/api` para cá.
 """
 
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from fastapi.responses import RedirectResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
 from app.config import get_settings
 from app.db import init_db
-from app.routes import catalog
-from app.web import APP_DIR
+from app.routes import api
 
 
 @asynccontextmanager
@@ -25,25 +25,30 @@ async def lifespan(_app: FastAPI):
 
 def create_app() -> FastAPI:
     public = get_settings().public_mode
-    app = FastAPI(title="Coleção AG Badolato", lifespan=lifespan, docs_url=None if public else "/docs",
-                  redoc_url=None, openapi_url=None if public else "/openapi.json")
-    app.mount("/static", StaticFiles(directory=APP_DIR / "static"), name="static")
+    app = FastAPI(
+        title="Coleção AG Badolato",
+        lifespan=lifespan,
+        docs_url=None if public else "/docs",
+        redoc_url=None,
+        openapi_url=None if public else "/openapi.json",
+    )
     if public:
-        from fastapi.exceptions import RequestValidationError
-
-        from app.web import not_found
-
-        # ex.: /cars/new (rota só do admin) cairia em /cars/{car_id} e daria 422
-        app.add_exception_handler(RequestValidationError, lambda request, _exc: not_found(request))
-        app.add_api_route("/", lambda: RedirectResponse("/cars"), include_in_schema=False)
-        app.include_router(catalog.router)
+        # ex.: /api/cars/abc cairia em /api/cars/{car_id} e daria 422; para o público é só "não existe"
+        app.add_exception_handler(
+            RequestValidationError, lambda _request, _exc: JSONResponse({"detail": "Não encontrado."}, status_code=404)
+        )
+        app.include_router(api.router)
         return app
 
-    # importados só no admin: puxam yt-dlp, faster-whisper e anthropic
-    from app.routes import catalog_admin, queue, review, videos
+    # importados só no admin: templates e rotas que puxam yt-dlp, faster-whisper e anthropic
+    from fastapi.staticfiles import StaticFiles
 
+    from app.routes import catalog, catalog_admin, queue, review, videos
+    from app.web import APP_DIR
+
+    app.mount("/static", StaticFiles(directory=APP_DIR / "static"), name="static")
     # catalog_admin antes de catalog: /cars/new precisa vir antes de /cars/{car_id}
-    for module in (videos, queue, review, catalog_admin, catalog):
+    for module in (api, videos, queue, review, catalog_admin, catalog):
         app.include_router(module.router)
     return app
 

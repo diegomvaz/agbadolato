@@ -1,8 +1,10 @@
-# Produção na VPS (Coolify, build pack "Docker Compose"): PostgreSQL + app público + backup diário.
+# Produção na VPS (Coolify, build pack "Docker Compose"):
+# PostgreSQL + API pública + frontend React (nginx) + backup diário.
 #
 # - As senhas são geradas pelo Coolify (variáveis mágicas SERVICE_PASSWORD_*) e aparecem na aba
 #   Environment Variables do recurso.
-# - O domínio do app público vem de SERVICE_FQDN_WEB_8000 (sslip.io até haver um domínio próprio).
+# - O domínio público é o do `frontend` (SERVICE_FQDN_FRONTEND_80; sslip.io até haver um domínio próprio).
+#   O nginx do frontend encaminha /api para o serviço `api`, que não tem domínio próprio.
 # - O PostgreSQL só escuta em 127.0.0.1 da VPS. O PC (admin) chega nele pelo Tailscale
 #   (`tailscale serve --bg --tcp 5432 tcp://127.0.0.1:5432` na VPS); a porta não fica aberta na internet.
 services:
@@ -23,13 +25,12 @@ services:
       timeout: 3s
       retries: 10
 
-  web:
+  api:
     build:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
     environment:
-      - SERVICE_FQDN_WEB_8000
       - PUBLIC_MODE=true
       - DATABASE_URL=postgresql+psycopg://catalog_reader:${SERVICE_PASSWORD_READER}@db:5432/agbadolato
       # mesma senha, lida pelo create-readonly-user quando rodado no PC
@@ -37,6 +38,16 @@ services:
     depends_on:
       db:
         condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      - SERVICE_FQDN_FRONTEND_80
+    depends_on:
+      - api
 
   backup:
     # pg_dump diário em /backups, com retenção de 7 dias, 4 semanas e 6 meses

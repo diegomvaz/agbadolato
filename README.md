@@ -32,18 +32,29 @@ funcionários e galpões. Cada vídeo traz atualizações de vários carros. Est
 
 ## Stack
 
-Python 3.12 · uv · FastAPI · Jinja2 + HTMX + Tailwind · PostgreSQL/SQLModel · Docker Compose · yt-dlp · ffmpeg · faster-whisper (CUDA) · API do Claude
+Python 3.12 · uv · FastAPI · Jinja2 + HTMX (admin) · React + Vite + TypeScript (público) · PostgreSQL/SQLModel · Docker Compose · Coolify · yt-dlp · ffmpeg · faster-whisper (CUDA) · API do Claude
 
 ## Dois apps, um banco
 
 | | Onde roda | O que faz |
 |---|---|---|
 | **Admin** | no PC, com `uv run` (precisa da GPU, do ffmpeg e dos vídeos) | tudo: sincronizar, baixar, transcrever, analisar, revisar, editar, escolher fotos |
-| **Público** | container `web` do `docker-compose.yml` (`PUBLIC_MODE=true`) | só consulta: carros, ficha com linha do tempo, locais e pessoas |
+| **Público** | VPS (Coolify): `frontend` (React + nginx) e `api` (FastAPI, `PUBLIC_MODE=true`) | só consulta: início, carros, ficha com linha do tempo, locais e pessoas |
 
-Os dois usam o mesmo PostgreSQL (`db` no compose). O app público conecta com o usuário `catalog_reader`,
-que só lê as tabelas do catálogo. A foto principal de cada carro fica no banco (`CarPhoto`), porque o app
-público não tem os vídeos.
+Os dois usam o mesmo PostgreSQL, que fica na VPS (o PC chega nele pelo Tailscale). A API pública conecta com o
+usuário `catalog_reader`, que só lê as tabelas do catálogo. A foto principal de cada carro fica no banco
+(`CarPhoto`), porque o app público não tem os vídeos.
+
+## Frontend (React)
+
+```bash
+cd frontend
+npm install
+npm run dev      # http://localhost:5173 — /api vai para o admin em 127.0.0.1:8000 (uv run fastapi dev app/main.py)
+npm run build    # checagem de tipos + build de produção em dist/
+```
+
+Para usar outro backend no dev: `API_URL=http://127.0.0.1:8001 npm run dev`.
 
 ## Pré-requisitos (Windows)
 
@@ -64,14 +75,17 @@ O banco é o `DATABASE_URL` (use `127.0.0.1`, não `localhost`: no Windows, `loc
 demora uns 2 minutos). `POSTGRES_PASSWORD` e `CATALOG_READER_PASSWORD` são lidas pelo `docker compose`.
 Sem `DATABASE_URL`, o app usa o SQLite antigo de `DB_PATH`.
 
-## Banco e app público (Docker)
+## Banco e app público (Docker, local)
 
 ```bash
 docker compose up -d db                                     # PostgreSQL em 127.0.0.1:5432
 uv run python -m app.cli migrate-to-postgres                # só uma vez: copia data/app.db e as fotos de cars/
 uv run python -m app.cli create-readonly-user               # usuário catalog_reader do app público
-docker compose up -d --build web                            # app público em http://127.0.0.1:8080
+docker compose up -d --build                                # api + frontend em http://127.0.0.1:8080
 ```
+
+Em produção, o Coolify usa o `docker-compose.coolify.yml` (db, api, frontend e backup diário); o domínio público
+é o do serviço `frontend`.
 
 A migração só lê o `data/app.db`, confere as chaves estrangeiras e mostra a contagem por tabela. Se o PostgreSQL
 já tiver dados, ela para; `--force` apaga tudo no PostgreSQL e migra de novo.

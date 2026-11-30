@@ -1,6 +1,7 @@
-# Banco PostgreSQL + app público (só consulta da coleção).
-# O admin (download, transcrição, análise, revisão) roda no PC com `uv run` e aponta
-# DATABASE_URL para este mesmo banco. As senhas vêm do .env (veja o .env.example).
+# Ambiente local de teste: PostgreSQL + API pública + frontend React.
+# O admin (download, transcrição, análise, revisão) roda no PC com `uv run`. Em produção, os dados ficam
+# no PostgreSQL da VPS (docker-compose.coolify.yml); este banco local é só para testes.
+# As senhas vêm do .env (veja o .env.example).
 name: agbadolato
 
 services:
@@ -21,7 +22,7 @@ services:
       timeout: 3s
       retries: 10
 
-  web:
+  api:
     build: .
     restart: unless-stopped
     environment:
@@ -30,8 +31,14 @@ services:
     depends_on:
       db:
         condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - api
     ports:
-      - "127.0.0.1:8080:8000"
+      - "127.0.0.1:8080:80"  # http://127.0.0.1:8080
 
 volumes:
   pgdata:
