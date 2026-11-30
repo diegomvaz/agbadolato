@@ -182,6 +182,26 @@ def recent_events(session: Session, limit: int = 20) -> list[CarEvent]:
     )
 
 
+@dataclass
+class WarehouseCount:
+    id: int
+    name: str
+    cars: int  # carros que estão lá hoje
+    events: int  # eventos que levaram algum carro para lá
+
+
+def warehouse_counts(session: Session) -> list[WarehouseCount]:
+    """Todos os locais, em ordem alfabética, com o nº de carros e de eventos de cada um."""
+    cars = dict(session.exec(select(Car.warehouse_id, func.count()).group_by(Car.warehouse_id)).all())
+    events = dict(
+        session.exec(select(CarEvent.new_warehouse_id, func.count()).group_by(CarEvent.new_warehouse_id)).all()
+    )
+    return [
+        WarehouseCount(w.id, w.name, cars.get(w.id, 0), events.get(w.id, 0))
+        for w in session.exec(select(Warehouse).order_by(func.lower(Warehouse.name)))
+    ]
+
+
 def people_event_counts(session: Session) -> dict[int, int]:
     return dict(session.exec(select(CarEventPerson.person_id, func.count()).group_by(CarEventPerson.person_id)).all())
 

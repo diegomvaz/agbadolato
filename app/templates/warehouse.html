@@ -34,6 +34,24 @@
       <label class="flex flex-col text-xs text-stone-500 gap-0.5">Observações<textarea class="input" name="notes" rows="3">{{ warehouse.notes or '' }}</textarea></label>
       <button class="btn btn-primary">Salvar</button>
     </form>
+
+    <details class="card p-4 mt-4">
+      <summary class="cursor-pointer font-semibold">Unir com outro local…</summary>
+      <p class="text-xs text-stone-500 mt-2">
+        Use quando o mesmo lugar foi cadastrado com nomes diferentes. O local escolhido é excluído, e os carros e
+        eventos dele passam para <strong>{{ warehouse.name }}</strong>. O local atual de cada carro é recalculado.
+      </p>
+      <form class="flex flex-col gap-2 mt-3" hx-post="/warehouses/{{ warehouse.id }}/merge" hx-target="#flash"
+            hx-confirm="Unir o local escolhido a “{{ warehouse.name }}”? O outro local será excluído.">
+        <select class="input" name="other_id" required>
+          <option value="">Escolha o local duplicado…</option>
+          {% for o in others %}
+          <option value="{{ o.id }}">{{ o.name }} ({{ o.cars }} carro(s), {{ o.events }} evento(s))</option>
+          {% endfor %}
+        </select>
+        <button class="btn btn-danger self-start">Unir a este local</button>
+      </form>
+    </details>
     {% else %}{% include "partials/notes_card.html" %}{% endif %}
   </aside>
 </div>

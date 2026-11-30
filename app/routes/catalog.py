@@ -123,6 +123,8 @@ def warehouse_page(request: Request, session: SessionDep, warehouse_id: int):
             "warehouse": warehouse,
             "rows": views.car_rows(session, cars),
             "timeline": views.timeline(session, views.warehouse_arrivals(session, warehouse.id), with_car=True),
+            # opções de "Unir com outro local…" (só aparece no admin)
+            "others": [w for w in views.warehouse_counts(session) if w.id != warehouse.id],
         },
     )
 

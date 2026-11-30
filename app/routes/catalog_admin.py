@@ -5,6 +5,7 @@ senão `/cars/new` cairia em `/cars/{car_id}`.
 """
 
 from typing import Annotated
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
@@ -188,6 +189,21 @@ def warehouse_edit(
     session.add(warehouse)
     session.commit()
     return flash(request, "Local salvo.")
+
+
+@router.post("/warehouses/{warehouse_id}/merge", response_class=HTMLResponse)
+def warehouse_merge(request: Request, session: SessionDep, warehouse_id: int, other_id: Annotated[int, Form()]):
+    """Une o local `other_id` a este: carros e eventos vêm para cá e o outro é excluído."""
+    keep, remove = session.get(Warehouse, warehouse_id), session.get(Warehouse, other_id)
+    if keep is None or remove is None:
+        return flash(request, "Local não encontrado.", "error")
+    removed_name = remove.name
+    try:
+        n = catalog.merge_warehouses(session, keep, remove)
+    except catalog.ReviewError as e:
+        return flash(request, str(e), "error")
+    message = f"“{removed_name}” foi unido a este local ({n} carro(s) afetado(s))."
+    return Response(headers={"HX-Redirect": f"/warehouses/{keep.id}?{urlencode({'ok': message})}"})
 
 
 @router.post("/people/{person_id}/edit", response_class=HTMLResponse)
