@@ -196,6 +196,8 @@ por vídeo na tela Revisão e ajustar o prompt (`extractor.SYSTEM_PROMPT`, aumen
 ## Armadilhas conhecidas
 
 - O YouTube traduz os títulos automaticamente para o inglês; o yt-dlp roda com `extractor_args youtube:lang=pt`.
+  Só que o `approximate_date` (data na listagem) só entende inglês ("2 days ago"); por isso o sync lê cada aba
+  duas vezes: em português pelos títulos e em inglês pelas datas (`youtube.fetch_channel_entries`).
 - O faster-whisper 1.2 não funciona com o PyAV 15+ (`metadata_errors`); por isso o áudio é decodificado com o `ffmpeg` e entregue como array (`transcriber.load_audio`).
 - O Whisper erra nomes de carros ("Dato" em vez de "Dart"). Há duas defesas: o `WHISPER_INITIAL_PROMPT` no `.env` e o `corrections.txt` (linhas `errado -> certo`, aplicadas a cada trecho).
 - O SQLModel exige `NaiveDatetime` para datas sem fuso; todas as datas são em horário local.

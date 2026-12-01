@@ -15,16 +15,18 @@ from app.services import ProgressFn
 SKIP_LIVE_STATUS = {"is_upcoming", "is_live"}
 
 
-def ydl_options(extractor_args: dict[str, Any] | None = None, **extra: Any) -> dict[str, Any]:
+def ydl_options(extractor_args: dict[str, Any] | None = None, portuguese: bool = True, **extra: Any) -> dict[str, Any]:
     settings = get_settings()
     opts: dict[str, Any] = {
         "quiet": True,
         "no_warnings": True,
         "noprogress": True,
-        # sem isso o YouTube devolve títulos traduzidos automaticamente para o inglês
-        "http_headers": {"Accept-Language": "pt-BR,pt;q=0.9"},
-        "extractor_args": {"youtube": {"lang": ["pt"]}, **(extractor_args or {})},
+        "extractor_args": dict(extractor_args or {}),
     }
+    if portuguese:
+        # sem isso o YouTube devolve títulos traduzidos automaticamente para o inglês
+        opts["http_headers"] = {"Accept-Language": "pt-BR,pt;q=0.9"}
+        opts["extractor_args"]["youtube"] = {"lang": ["pt"]}
     if settings.ytdlp_cookies_browser:
         opts["cookiesfrombrowser"] = (settings.ytdlp_cookies_browser,)
     opts.update(extra)
@@ -65,30 +67,41 @@ class SyncResult:
 def fetch_channel_entries(
     on_progress: ProgressFn | None = None,
 ) -> tuple[dict[str, dict[str, Any]], list[str]]:
-    """Devolve {youtube_id: entrada} de todas as abas configuradas e as abas que não existem."""
+    """Devolve {youtube_id: entrada} de todas as abas configuradas e as abas que não existem.
+
+    Cada aba é lida duas vezes: em português, pelos títulos originais, e em inglês, pela data
+    aproximada ("2 days ago"), porque o `approximate_date` do yt-dlp só entende inglês.
+    """
     settings = get_settings()
-    opts = ydl_options(
-        extract_flat="in_playlist",
-        extractor_args={"youtubetab": {"approximate_date": [""]}},
-    )
+    flat = {"extract_flat": "in_playlist", "extractor_args": {"youtubetab": {"approximate_date": [""]}}}
+    opts_pt = ydl_options(**flat)
+    opts_en = ydl_options(portuguese=False, **flat)
     entries: dict[str, dict[str, Any]] = {}
     skipped: list[str] = []
     tabs = settings.tabs
     for i, tab in enumerate(tabs):
         if on_progress:
             on_progress(i / len(tabs), f"Lendo a aba '{tab}' do canal…")
+        url = f"{settings.channel_url.rstrip('/')}/{tab}"
         try:
-            with YoutubeDL(opts) as ydl:
-                info = ydl.extract_info(f"{settings.channel_url.rstrip('/')}/{tab}", download=False)
+            with YoutubeDL(opts_pt) as ydl:
+                info = ydl.extract_info(url, download=False)
         except DownloadError as e:
             if tab != "videos" and "does not have a" in str(e):
                 skipped.append(tab)
                 continue
             raise
+        if on_progress:
+            on_progress((i + 0.5) / len(tabs), f"Lendo as datas da aba '{tab}'…")
+        with YoutubeDL(opts_en) as ydl:
+            info_en = ydl.extract_info(url, download=False)
+        dates = {e.get("id"): e.get("timestamp") for e in info_en.get("entries") or []}
         for entry in info.get("entries") or []:
             yid = entry.get("id")
             if not yid or entry.get("live_status") in SKIP_LIVE_STATUS:
                 continue
+            if not entry.get("timestamp") and dates.get(yid):
+                entry = {**entry, "timestamp": dates[yid]}
             entries.setdefault(yid, {**entry, "_tab": tab})
     return entries, skipped
 
