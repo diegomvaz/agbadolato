@@ -15,6 +15,7 @@
       <dt>Duração</dt><dd>{{ video.duration_s|duration }}</dd>
       <dt>Aba</dt><dd>{{ TAB_LABELS.get(video.source_tab, video.source_tab) }}</dd>
       <dt>ID</dt><dd class="font-mono">{{ video.youtube_id }}</dd>
+      {% if video.members_only %}<dt>Acesso</dt><dd><span class="badge bg-purple-100 text-purple-800">Só para membros</span></dd>{% endif %}
     </dl>
 
     {% include "partials/video_status.html" %}
@@ -26,7 +27,11 @@
       {% endif %}
       {% if not current_job %}
         {% if video.status in ('discovered', 'selected', 'error') %}
-        <button class="btn btn-primary" hx-post="/videos/{{ video.youtube_id }}/download">Baixar e transcrever</button>
+          {% if video.members_only and not members_ok %}
+          <span class="text-sm text-stone-500 self-center">Exclusivo para membros: para baixar, configure YTDLP_COOKIES_BROWSER no .env.</span>
+          {% else %}
+          <button class="btn btn-primary" hx-post="/videos/{{ video.youtube_id }}/download">Baixar e transcrever</button>
+          {% endif %}
         {% endif %}
         {% if has_audio and video.status != 'transcribed' %}
         <button class="btn btn-primary" hx-post="/videos/{{ video.youtube_id }}/transcribe" hx-target="#flash">Transcrever</button>

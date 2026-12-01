@@ -120,7 +120,7 @@ Retranscrever um vídeo revisado exige baixá-lo de novo.
 ## Modelo de dados
 
 **Fase 1**
-- `Video`: youtube_id, título, data de publicação, duração, thumbnail, url, **status**, erro
+- `Video`: youtube_id, título, data de publicação, duração, thumbnail, url, **status**, erro, `members_only`
 - `Transcript`: video_id, modelo, idioma, tempo de processamento, caminhos dos arquivos, texto
 - `TranscriptSegment`: transcript_id, idx, start, end, text
 - `Job`: tipo (`sync` | `download` | `transcribe` | `analyze`), video_id, status, progresso, erro, timestamps
@@ -183,6 +183,9 @@ Status do vídeo: `discovered → selected → downloading → downloaded → tr
 
 - Os vídeos são baixados **apenas para uso pessoal e de análise**. O catálogo não republica conteúdo e sempre aponta para o vídeo original.
 - O `yt-dlp` precisa ser mantido atualizado. Se o YouTube bloquear, pode ser necessário usar `--cookies-from-browser`.
+- Parte dos vídeos é **exclusiva para membros** do canal (pago). O sync marca `Video.members_only` pela `availability`
+  (`subscriber_only`) da listagem, e o download que falha com "Seja membro do canal" também marca e volta o vídeo a
+  "descoberto". Esses vídeos não entram na fila, a menos que `YTDLP_COOKIES_BROWSER` aponte para uma conta de membro.
 - O `faster-whisper` com CUDA exige cuDNN e cuBLAS compatíveis.
 - O `ffmpeg` precisa estar no PATH.
 

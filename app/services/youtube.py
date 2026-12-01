@@ -13,6 +13,14 @@ from app.models import Video, now
 from app.services import ProgressFn
 
 SKIP_LIVE_STATUS = {"is_upcoming", "is_live"}
+MEMBERS_ONLY_AVAILABILITY = "subscriber_only"
+# trechos do erro do yt-dlp para vídeos só para membros (o YouTube responde no idioma pedido)
+MEMBERS_ONLY_ERRORS = ("seja membro do canal", "members-only", "join this channel", "subscriber_only")
+
+
+def is_members_only_error(exc: BaseException) -> bool:
+    low = str(exc).lower()
+    return any(k in low for k in MEMBERS_ONLY_ERRORS)
 
 
 def ydl_options(extractor_args: dict[str, Any] | None = None, portuguese: bool = True, **extra: Any) -> dict[str, Any]:
@@ -132,6 +140,8 @@ def sync_channel(session: Session, on_progress: ProgressFn | None = None) -> Syn
                 video.published_at = published
             video.updated_at = now()
             result.updated += 1
+        if entry.get("availability"):  # a listagem às vezes não informa; aí mantém o que já se sabe
+            video.members_only = entry["availability"] == MEMBERS_ONLY_AVAILABILITY
         session.add(video)
     session.commit()
     if on_progress:

@@ -68,12 +68,31 @@ def enqueue(session: Session, job_type: JobType, video: Video | None = None, for
     return job
 
 
-def process_videos(session: Session, youtube_ids: list[str], force: bool = False) -> int:
-    """'Processar': marca como selecionado e enfileira o download (transcrição e análise vêm em seguida)."""
+def can_download(video: Video) -> bool:
+    """Vídeo só para membros só baixa com os cookies de uma conta de membro (YTDLP_COOKIES_BROWSER)."""
+    return not video.members_only or bool(get_settings().ytdlp_cookies_browser)
+
+
+MEMBERS_ONLY_MESSAGE = (
+    "Vídeo exclusivo para membros do canal. Para baixar, configure YTDLP_COOKIES_BROWSER no .env "
+    "com o navegador em que você está logado numa conta que é membro."
+)
+
+
+def process_videos(session: Session, youtube_ids: list[str], force: bool = False) -> tuple[int, int]:
+    """'Processar': marca como selecionado e enfileira o download (transcrição e análise vêm em seguida).
+
+    Devolve (enfileirados, pulados por serem só para membros).
+    """
     videos = session.exec(select(Video).where(Video.youtube_id.in_(youtube_ids))).all()
+    queued = skipped = 0
     for video in videos:
+        if not can_download(video):
+            skipped += 1
+            continue
         enqueue(session, JobType.download, video, force)
-    return len(videos)
+        queued += 1
+    return queued, skipped
 
 
 def transcribed_videos(session: Session, youtube_ids: list[str]) -> list[Video]:
@@ -151,6 +170,8 @@ def friendly_error(exc: BaseException) -> str:
         if exc.status_code == 402 or "credit" in str(exc).lower():
             return "Sem créditos na conta da API do Claude. Adicione créditos em console.anthropic.com."
         return f"Erro da API do Claude ({exc.status_code}): {exc.message}"[:1000]
+    if youtube.is_members_only_error(exc):
+        return MEMBERS_ONLY_MESSAGE
     msg = str(exc)
     low = msg.lower()
     if "sign in to confirm" in low or "http error 403" in low:
@@ -216,7 +237,12 @@ def run_step(
         raise
     except Exception as e:  # Ctrl+C não marca erro: o worker retoma o job depois
         session.rollback()
-        _set_status(session, video, VideoStatus.error, friendly_error(e))
+        if job_type == JobType.download and youtube.is_members_only_error(e):
+            # não é falha do app: marca como só para membros e volta a "descoberto"
+            video.members_only = True
+            _set_status(session, video, VideoStatus.discovered)
+        else:
+            _set_status(session, video, VideoStatus.error, friendly_error(e))
         raise
     after = STATUS_AFTER[job_type]
     if not force and original in PIPELINE_ORDER and PIPELINE_ORDER.index(original) > PIPELINE_ORDER.index(after):

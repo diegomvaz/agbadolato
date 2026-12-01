@@ -17,13 +17,18 @@
         {% for v in videos %}
         {% set job = active_jobs.get(v.id) %}
         <tr class="hover:bg-amber-50/40">
-          <td class="p-3"><input type="checkbox" class="sel" value="{{ v.youtube_id }}"></td>
+          {% set blocked = v.members_only and not members_ok %}
+          <td class="p-3">
+            {% if blocked %}<input type="checkbox" disabled title="Exclusivo para membros do canal">
+            {% else %}<input type="checkbox" class="sel" value="{{ v.youtube_id }}">{% endif %}
+          </td>
           <td class="p-3">
             <a href="/videos/{{ v.youtube_id }}"><img src="{{ v.thumbnail_url }}" alt="" loading="lazy" class="w-28 aspect-video object-cover rounded"></a>
           </td>
           <td class="p-3">
             <a href="/videos/{{ v.youtube_id }}" class="font-medium hover:text-amber-700">{{ v.title }}</a>
             {% if v.source_tab != 'videos' %}<span class="badge bg-stone-100 text-stone-600 ml-1">{{ TAB_LABELS.get(v.source_tab, v.source_tab) }}</span>{% endif %}
+            {% if v.members_only %}<span class="badge bg-purple-100 text-purple-800 ml-1" title="Exclusivo para membros do canal">Membros</span>{% endif %}
             {% if v.status == 'error' and v.error %}<div class="text-xs text-red-700 mt-1 line-clamp-2">{{ v.error }}</div>{% endif %}
           </td>
           <td class="p-3 whitespace-nowrap" {% if not v.published_at_exact %}title="Data aproximada (fica exata depois do download)"{% endif %}>
@@ -39,7 +44,7 @@
             {% endif %}
           </td>
           <td class="p-3 text-right whitespace-nowrap">
-            {% if v.status in ('discovered', 'error') and not job %}
+            {% if v.status in ('discovered', 'error') and not job and not blocked %}
             <button class="btn btn-secondary btn-sm" hx-post="/videos/{{ v.youtube_id }}/download" hx-target="#flash">Processar</button>
             {% endif %}
             {% if v.status == 'analyzed' %}

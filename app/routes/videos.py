@@ -96,6 +96,7 @@ def _videos_context(session: Session, filters: VideoFilters, page: int) -> dict:
         "pages": pages,
         "active_jobs": _active_jobs_by_video(session),
         "has_active": _has_active_jobs(session),
+        "members_ok": bool(get_settings().ytdlp_cookies_browser),
     }
 
 
@@ -141,11 +142,14 @@ def sync(request: Request, session: SessionDep):
 def process_videos(request: Request, session: SessionDep, ids: Annotated[list[str], Form()] = []):  # noqa: B006
     if not ids:
         return _flash(request, "Nenhum vídeo selecionado.", "error")
-    count = jobs.process_videos(session, ids)
+    count, skipped = jobs.process_videos(session, ids)
     steps = "baixar, transcrever e analisar" if get_settings().analyze_after_transcribe else "baixar e transcrever"
+    message = f"{count} vídeo(s) na fila para {steps}."
+    if skipped:
+        message += f" {skipped} pulado(s) por ser(em) exclusivo(s) para membros."
     return _flash(
         request,
-        f"{count} vídeo(s) na fila para {steps}.",
+        message,
         **{"HX-Trigger": "refreshVideos, selectionProcessed"},
     )
 
@@ -199,6 +203,8 @@ def download_video(request: Request, session: SessionDep, youtube_id: str, force
     video = _get_video(session, youtube_id)
     if video is None:
         return _not_found(request)
+    if not jobs.can_download(video):
+        return _flash(request, jobs.MEMBERS_ONLY_MESSAGE, "error", 409)
     jobs.enqueue(session, JobType.download, video, force)
     if request.headers.get("HX-Target") == "flash":
         return _flash(request, f"“{video.title}” na fila.", **{"HX-Trigger": "refreshVideos"})
@@ -253,6 +259,7 @@ def video_page(request: Request, session: SessionDep, youtube_id: str):
         "jobs": video_jobs,
         "current_job": _current_job(video_jobs),
         "has_audio": paths.audio_path(youtube_id).exists(),
+        "members_ok": bool(get_settings().ytdlp_cookies_browser),
     }
     return templates.TemplateResponse(request, "video.html", context)
 

@@ -54,6 +54,7 @@ class Video(SQLModel, table=True):
     thumbnail_url: str | None = None
     url: str
     source_tab: str = "videos"
+    members_only: bool = False  # exclusivo para membros do canal (pago); só baixa com cookies de um membro
     status: VideoStatus = Field(default=VideoStatus.discovered, index=True)
     error: str | None = None
     created_at: NaiveDatetime = Field(default_factory=now)
