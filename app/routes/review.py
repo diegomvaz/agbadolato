@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import Annotated
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, BackgroundTasks, Form, Request
 from fastapi.responses import HTMLResponse, Response
 from sqlmodel import Session, func, select
 
@@ -23,7 +23,8 @@ from app.models import (
     VideoStatus,
     Warehouse,
 )
-from app.services import catalog, paths
+from app.db import new_session
+from app.services import catalog, frames, paths
 from app.web import SessionDep, flash, get_video, not_found, templates
 
 router = APIRouter()
@@ -354,8 +355,16 @@ def link_group(
     return _render_group(request, session, video, group_key)
 
 
+def _release_media(video_id: int) -> None:
+    """Guarda os frames dos eventos aprovados e apaga o vídeo e o áudio (roda depois da resposta)."""
+    with new_session() as session:
+        video = session.get(Video, video_id)
+        if video is not None:
+            frames.release_video_media(session, video)
+
+
 @router.post("/review/{youtube_id}/approve", response_class=HTMLResponse)
-def approve(request: Request, session: SessionDep, youtube_id: str):
+def approve(request: Request, session: SessionDep, background: BackgroundTasks, youtube_id: str):
     video = get_video(session, youtube_id)
     if video is None:
         return not_found(request)
@@ -365,6 +374,7 @@ def approve(request: Request, session: SessionDep, youtube_id: str):
         result = catalog.approve_video(session, video)
     except catalog.ReviewError as e:
         return flash(request, str(e), "error")
+    background.add_task(_release_media, video.id)
     nxt = _next_video(session, video)
     location = f"/review/{nxt.youtube_id}" if nxt else "/review"
     message = (

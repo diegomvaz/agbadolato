@@ -1,8 +1,12 @@
-"""Frames do vídeo local para a foto principal dos carros (só uso local, nada é publicado)."""
+"""Frames do vídeo local para a foto principal dos carros (só uso local, nada é publicado).
+
+O video.mp4 só fica no disco até a revisão: ao aprovar, os frames dos eventos são guardados
+em <MEDIA_DIR>/videos/<youtube_id>/frames/ e o vídeo e o áudio são apagados (release_video_media).
+"""
 
 import re
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from sqlmodel import Session, select
@@ -21,18 +25,32 @@ def frame_name(youtube_id: str, t: int) -> str:
     return f"{youtube_id}_{t}.jpg"
 
 
-def frame_path(car_id: int, youtube_id: str, t: int) -> Path:
+def frame_path(youtube_id: str, t: int) -> Path:
+    """Cache do frame, por vídeo: continua valendo depois que o video.mp4 é apagado e se o carro for mesclado."""
+    return paths.video_dir(youtube_id) / "frames" / frame_name(youtube_id, t)
+
+
+def legacy_frame_path(car_id: int, youtube_id: str, t: int) -> Path:
+    """Cache antigo, por carro (de antes de os vídeos serem apagados após a revisão)."""
     return paths.car_dir(car_id) / "frames" / frame_name(youtube_id, t)
 
 
-def extract_frame(car_id: int, youtube_id: str, t: int) -> Path | None:
-    """Extrai (uma vez) o frame do segundo `t` do video.mp4 local. None se o vídeo não estiver no disco."""
-    target = frame_path(car_id, youtube_id, t)
-    if target.exists():
-        return target
+def cached_frame(car_id: int | None, youtube_id: str, t: int) -> Path | None:
+    candidates = [frame_path(youtube_id, t)]
+    if car_id is not None:
+        candidates.append(legacy_frame_path(car_id, youtube_id, t))
+    return next((p for p in candidates if p.exists()), None)
+
+
+def extract_frame(car_id: int | None, youtube_id: str, t: int) -> Path | None:
+    """Frame do segundo `t`: do cache ou extraído (uma vez) do video.mp4 local. None se não houver nenhum dos dois."""
+    cached = cached_frame(car_id, youtube_id, t)
+    if cached is not None:
+        return cached
     video = paths.video_path(youtube_id)
     if not video.exists():
         return None
+    target = frame_path(youtube_id, t)
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_name(target.stem + ".tmp.jpg")
     cmd = [
@@ -48,11 +66,39 @@ def extract_frame(car_id: int, youtube_id: str, t: int) -> Path | None:
 
 
 @dataclass
+class ReleaseResult:
+    frames: int = 0
+    failed: list[int] = field(default_factory=list)  # segundos que ficaram sem frame
+    removed: bool = False
+
+
+def release_video_media(session: Session, video: Video) -> ReleaseResult:
+    """Depois da revisão: guarda os frames de todos os eventos do vídeo e apaga video.mp4 e audio.m4a.
+
+    Se algum frame não puder ser extraído, o vídeo fica no disco e nada se perde. Um frame depois
+    do fim do vídeo (citação nos últimos segundos + 5 s) não impede a exclusão.
+    """
+    result = ReleaseResult()
+    yid = video.youtube_id
+    if paths.video_path(yid).exists():
+        events = session.exec(select(CarEvent).where(CarEvent.video_id == video.id)).all()
+        for t in sorted({e.timestamp_s + off for e in events for off in OFFSETS_S}):
+            if extract_frame(None, yid, t) is not None:
+                result.frames += 1
+            elif video.duration_s is None or t < video.duration_s - 1:
+                result.failed.append(t)
+    if not result.failed:
+        paths.remove_media(paths.video_dir(yid))
+        result.removed = True
+    return result
+
+
+@dataclass
 class FrameGroup:
     event: CarEvent
     video: Video
     times: list[int]
-    available: bool  # o video.mp4 está no disco
+    available: bool  # o video.mp4 está no disco ou algum frame já foi guardado
 
 
 def candidates(session: Session, car: Car) -> list[FrameGroup]:
@@ -71,23 +117,11 @@ def candidates(session: Session, car: Car) -> list[FrameGroup]:
             continue
         seen.add(key)
         video = videos[e.video_id]
-        groups.append(
-            FrameGroup(
-                event=e,
-                video=video,
-                times=[e.timestamp_s + off for off in OFFSETS_S],
-                available=paths.video_path(video.youtube_id).exists(),
-            )
+        times = [e.timestamp_s + off for off in OFFSETS_S]
+        available = paths.video_path(video.youtube_id).exists() or any(
+            cached_frame(car.id, video.youtube_id, t) for t in times
         )
+        groups.append(FrameGroup(event=e, video=video, times=times, available=available))
         if len(groups) >= MAX_EVENTS:
             break
     return groups
-
-
-def media_file(car_id: int, relative: str) -> Path | None:
-    """Arquivo dentro de <MEDIA_DIR>/cars/<car_id>/, sem permitir sair da pasta."""
-    base = paths.car_dir(car_id).resolve()
-    target = (base / relative).resolve()
-    if base not in target.parents or not target.is_file():
-        return None
-    return target

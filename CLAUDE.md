@@ -87,7 +87,7 @@ agbadolato/
     services/           # paths, youtube, downloader, transcriber, checks, claude, extractor, catalog, catalog_views, frames
     worker.py           # fila de jobs (processo separado, pistas de mídia e de IA)
     cli.py              # Typer: init-db, doctor, sync, download, transcribe, analyze, apply-corrections, worker,
-                        #        migrate-to-postgres, create-readonly-user
+                        #        release-media, migrate-to-postgres, create-readonly-user
     templates/, static/
   corrections.txt       # correções aplicadas às transcrições (Dato -> Dart…)
   data/app.db           # SQLite antigo, origem da migração (fora do git)
@@ -102,14 +102,20 @@ Hoje `MEDIA_DIR` aponta para a própria pasta do projeto (`C:\Users\marti\Docume
 ```
 <MEDIA_DIR>/videos/<youtube_id>/
   metadata.json     # info do yt-dlp
-  video.mp4         # até 720p
-  audio.m4a
+  video.mp4         # até 720p — apagado ao aprovar a revisão
+  audio.m4a         # apagado ao aprovar a revisão
   transcript.json   # [{start, end, text}, ...]
   transcript.txt
   transcript.srt
   analysis.json     # resposta do Claude + usage + custo (gravada assim que chega)
-<MEDIA_DIR>/cars/<car_id>/frames/<youtube_id>_<t>.jpg   # frames para a foto principal (cache local)
+  frames/<youtube_id>_<t>.jpg   # frames dos eventos (candidatos à foto principal), guardados ao aprovar
+<MEDIA_DIR>/cars/<car_id>/frames/<youtube_id>_<t>.jpg   # cache antigo de frames por carro (ainda lido)
 ```
+
+**O vídeo só fica no disco até a revisão.** Ao aprovar um vídeo, `frames.release_video_media` (em segundo plano)
+extrai os frames de todos os eventos (no momento da citação, +2 s e +5 s) e apaga `video.mp4` e `audio.m4a`; se algum
+frame falhar, o vídeo é mantido. Para vídeos já revisados que ainda estejam no disco: `uv run python -m app.cli release-media`.
+Retranscrever um vídeo revisado exige baixá-lo de novo.
 
 ## Modelo de dados
 

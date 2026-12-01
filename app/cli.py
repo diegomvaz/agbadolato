@@ -199,6 +199,29 @@ def merge_warehouses_cmd(
             typer.echo(f'"{name}" → "{keep.name}" ({n} carro(s) afetado(s))')
 
 
+@cli.command("release-media")
+def release_media_cmd() -> None:
+    """Para os vídeos já revisados: guarda os frames dos eventos e apaga video.mp4 e audio.m4a."""
+    from app.models import VideoStatus
+    from app.services import frames, paths
+
+    with new_session() as session:
+        videos = session.exec(select(Video).where(Video.status == VideoStatus.reviewed).order_by(Video.published_at)).all()
+        removed = 0
+        for video in videos:
+            if not paths.video_dir(video.youtube_id).exists():
+                continue
+            result = frames.release_video_media(session, video)
+            if result.removed:
+                removed += 1
+                typer.echo(f"{video.youtube_id}: {result.frames} frame(s) guardado(s), vídeo apagado")
+            else:
+                typer.secho(
+                    f"{video.youtube_id}: falhou em {result.failed}; vídeo mantido", fg=typer.colors.YELLOW
+                )
+    typer.secho(f"{removed} vídeo(s) apagado(s).", fg=typer.colors.GREEN)
+
+
 @cli.command("migrate-to-postgres")
 def migrate_to_postgres(
     source: Path = typer.Option(Path("data/app.db"), "--source", help="Banco SQLite de origem (só leitura)"),
