@@ -1,5 +1,6 @@
 # Produção na VPS (Coolify, build pack "Docker Compose"):
-# PostgreSQL + API pública + frontend React (nginx) + backup diário.
+# PostgreSQL + API pública + frontend React (nginx).
+# Backup: manual, pelo admin (menu Backup ou `uv run python -m app.cli backup`), que baixa um .db para o PC.
 #
 # - As senhas são geradas pelo Coolify (variáveis mágicas SERVICE_PASSWORD_*) e aparecem na aba
 #   Environment Variables do recurso.
@@ -49,26 +50,5 @@ services:
     depends_on:
       - api
 
-  backup:
-    # pg_dump diário em /backups, com retenção de 7 dias, 4 semanas e 6 meses
-    image: prodrigestivill/postgres-backup-local:17
-    restart: unless-stopped
-    environment:
-      POSTGRES_HOST: db
-      POSTGRES_DB: agbadolato
-      POSTGRES_USER: agbadolato
-      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
-      SCHEDULE: "@daily"
-      BACKUP_KEEP_DAYS: 7
-      BACKUP_KEEP_WEEKS: 4
-      BACKUP_KEEP_MONTHS: 6
-      HEALTHCHECK_PORT: 8080
-    volumes:
-      - pgbackups:/backups
-    depends_on:
-      db:
-        condition: service_healthy
-
 volumes:
   pgdata:
-  pgbackups:

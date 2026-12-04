@@ -84,11 +84,25 @@ uv run python -m app.cli create-readonly-user               # usuário catalog_r
 docker compose up -d --build                                # api + frontend em http://127.0.0.1:8080
 ```
 
-Em produção, o Coolify usa o `docker-compose.coolify.yml` (db, api, frontend e backup diário); o domínio público
+Em produção, o Coolify usa o `docker-compose.coolify.yml` (db, api e frontend); o domínio público
 é o do serviço `frontend`.
 
 A migração só lê o `data/app.db`, confere as chaves estrangeiras e mostra a contagem por tabela. Se o PostgreSQL
 já tiver dados, ela para; `--force` apaga tudo no PostgreSQL e migra de novo.
+
+### Backup e restauração
+
+Não há backup automático. No admin, o menu **Backup** gera um arquivo `agbadolato-AAAA-MM-DD_HHMMSS.db` (SQLite com
+todas as tabelas, inclusive as fotos) na pasta `backups/` do projeto, que fica fora do git.
+Pelo terminal: `uv run python -m app.cli backup` (ou `-o <pasta>` para gravar em outro lugar).
+
+Para restaurar (apaga tudo no PostgreSQL do `DATABASE_URL` e recria a partir do arquivo; pare o worker antes):
+
+```bash
+uv run python -m app.cli restore-backup backups/agbadolato-AAAA-MM-DD_HHMMSS.db
+```
+
+A restauração confere as contagens de cada tabela e refaz as permissões do `catalog_reader`.
 
 ## Uso (admin)
 

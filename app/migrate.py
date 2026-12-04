@@ -163,9 +163,10 @@ def migrate(source: Path, force: bool, echo: Echo = print) -> list[TableCount]:
             source_columns = {c["name"] for c in inspect(src).get_columns(table.name)}
             echo(f"Copiando {table.name}…")
             _copy_table(src_conn, dst_conn, table, source_columns)
-        echo("Importando as fotos principais…")
-        photos = _import_photos(dst_conn, echo)
-        echo(f"  {photos} foto(s) importada(s)")
+        if models.CarPhoto.__tablename__ not in source_tables:  # SQLite antigo; um backup já traz as fotos
+            echo("Importando as fotos principais…")
+            photos = _import_photos(dst_conn, echo)
+            echo(f"  {photos} foto(s) importada(s)")
         _reset_sequences(dst_conn, tables)
         if problems := _broken_foreign_keys(dst_conn, tables):
             raise RuntimeError("Integridade quebrada, nada foi gravado:\n  " + "\n  ".join(problems))
@@ -192,11 +193,18 @@ def create_readonly_user(name: str, password: str, echo: Echo = print) -> None:
         conn.execute(text(f"{verb} ROLE {name} LOGIN PASSWORD '{pw}'"))
         db = conn.execute(text("SELECT current_database()")).scalar_one()
         conn.execute(text(f'GRANT CONNECT ON DATABASE "{db}" TO {name}'))
-        conn.execute(text(f"GRANT USAGE ON SCHEMA public TO {name}"))
-        conn.execute(text(f"REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {name}"))
-        for table in PUBLIC_TABLES:
-            conn.execute(text(f'GRANT SELECT ON "{table}" TO {name}'))
+        grant_public_tables(conn, name)
     echo(f"Usuário {name} pronto, com leitura em: {', '.join(PUBLIC_TABLES)}.")
+
+
+def grant_public_tables(conn, name: str) -> None:
+    """Leitura só nas tabelas do catálogo (refeito depois de recriar as tabelas, como na restauração)."""
+    if not name.isidentifier():
+        raise ValueError("Nome de usuário inválido.")
+    conn.execute(text(f"GRANT USAGE ON SCHEMA public TO {name}"))
+    conn.execute(text(f"REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {name}"))
+    for table in PUBLIC_TABLES:
+        conn.execute(text(f'GRANT SELECT ON "{table}" TO {name}'))
 
 
 def settings_summary() -> str:

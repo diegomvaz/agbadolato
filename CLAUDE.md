@@ -41,7 +41,7 @@ O status e o galpão de um carro são **derivados** (`catalog.recompute_car_stat
 | Web (admin) | FastAPI + Jinja2 + HTMX + Tailwind (CDN), sem build |
 | Web (público) | API JSON `/api` (FastAPI, `routes/api.py` + `schemas.py`) + frontend em `frontend/`: Vite 6 + React 19 + TypeScript, React Router 7, TanStack Query, Tailwind 4, servido por nginx |
 | Banco | PostgreSQL 17 + SQLModel (`DATABASE_URL`). Produção: na VPS (Coolify), acessado do PC pelo Tailscale. Sem `DATABASE_URL`, cai no SQLite antigo (`data/app.db`) |
-| Deploy | Coolify, `docker-compose.coolify.yml`: `db` + `api` + `frontend` + `backup`. O admin roda nativo no PC com `uv run` |
+| Deploy | Coolify, `docker-compose.coolify.yml`: `db` + `api` + `frontend`. O admin roda nativo no PC com `uv run`. Backup manual pelo admin (menu Backup → arquivo `.db` SQLite em `backups/`, fora do git; `cli restore-backup` para restaurar) |
 | YouTube | `yt-dlp` (listagem com `--flat-playlist` e download) |
 | Áudio | `ffmpeg` |
 | Transcrição | `faster-whisper` `large-v3-turbo` + `int8_float16` (GTX 1650, 4 GB), `device="cuda"`, `language="pt"`, VAD ligado, timestamps por palavra |
@@ -72,22 +72,24 @@ agbadolato/
   CLAUDE.md, README.md, pyproject.toml, .env.example, .gitignore
   Dockerfile, .dockerignore                        # imagem da API pública
   docker-compose.yml                               # local: db + api + frontend (http://127.0.0.1:8080)
-  docker-compose.coolify.yml                       # produção (Coolify): db + api + frontend + backup
+  docker-compose.coolify.yml                       # produção (Coolify): db + api + frontend
   frontend/             # React (Vite): src/api.ts, src/pages/, src/components/, Dockerfile + nginx.conf
   logo.png, logo2.jpg   # logos do canal (podem ir para assets/)
   app/
     main.py             # FastAPI: create_app() inclui os routers conforme PUBLIC_MODE
     web.py              # templates, sessão e respostas comuns das rotas
-    routes/             # api.py (JSON público), videos.py, queue.py (fila/worker), review.py, catalog.py, catalog_admin.py
+    routes/             # api.py (JSON público), videos.py, queue.py (fila/worker), review.py, backup.py, catalog.py, catalog_admin.py
     schemas.py          # modelos de resposta da API
     migrate.py          # SQLite -> PostgreSQL e usuário só de leitura
+    backup.py           # backup do PostgreSQL num SQLite e restauração (reusa migrate)
     config.py           # settings lidas do .env
     db.py, models.py
     jobs.py             # enqueue / cancel / retry / pipeline / passos (run_step)
     services/           # paths, youtube, downloader, transcriber, checks, claude, extractor, catalog, catalog_views, frames
     worker.py           # fila de jobs (processo separado, pistas de mídia e de IA)
     cli.py              # Typer: init-db, doctor, sync, download, transcribe, analyze, apply-corrections, worker,
-                        #        release-media, migrate-to-postgres, create-readonly-user
+                        #        release-media, migrate-to-postgres, backup, restore-backup,
+                        #        create-readonly-user
     templates/, static/
   corrections.txt       # correções aplicadas às transcrições (Dato -> Dart…)
   data/app.db           # SQLite antigo, origem da migração (fora do git)

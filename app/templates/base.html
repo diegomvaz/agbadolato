@@ -33,6 +33,7 @@
         <a href="/review" class="{{ 'text-amber-400 font-medium' if active_nav == 'review' else 'hover:text-amber-300' }}">
           Revisão{% if review_count %} <span class="badge bg-violet-500 text-white">{{ review_count }}</span>{% endif %}
         </a>
+        <a href="/backup" class="{{ 'text-amber-400 font-medium' if active_nav == 'backup' else 'hover:text-amber-300' }}">Backup</a>
         <span class="text-stone-600">|</span>
         {% endif %}
         <a href="/cars" class="{{ 'text-amber-400 font-medium' if active_nav == 'cars' else 'hover:text-amber-300' }}">Carros</a>

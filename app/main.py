@@ -43,12 +43,12 @@ def create_app() -> FastAPI:
     # importados só no admin: templates e rotas que puxam yt-dlp, faster-whisper e anthropic
     from fastapi.staticfiles import StaticFiles
 
-    from app.routes import catalog, catalog_admin, queue, review, videos
+    from app.routes import backup, catalog, catalog_admin, queue, review, videos
     from app.web import APP_DIR
 
     app.mount("/static", StaticFiles(directory=APP_DIR / "static"), name="static")
     # catalog_admin antes de catalog: /cars/new precisa vir antes de /cars/{car_id}
-    for module in (api, videos, queue, review, catalog_admin, catalog):
+    for module in (api, videos, queue, review, backup, catalog_admin, catalog):
         app.include_router(module.router)
     return app
 

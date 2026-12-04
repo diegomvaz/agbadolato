@@ -249,6 +249,57 @@ def migrate_to_postgres(
         raise typer.Exit(1)
 
 
+@cli.command()
+def backup(
+    output: Path = typer.Option(None, "--output", "-o", help="Pasta onde gravar o arquivo (padrão: backups/)"),
+) -> None:
+    """Gera um backup completo do PostgreSQL num arquivo SQLite (.db)."""
+    from app import backup as bk
+    from app import migrate
+
+    output = output or bk.BACKUP_DIR
+    typer.echo(f"Origem: {migrate.settings_summary()}")
+    try:
+        result = bk.create_backup(output / bk.backup_filename(), typer.echo)
+    except (RuntimeError, FileExistsError) as e:
+        typer.secho(f"Erro: {e}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1) from e
+    total = sum(c.target for c in result.tables)
+    typer.secho(
+        f"Backup em {result.path.resolve()} ({result.size_bytes / 1e6:.1f} MB, {total} linhas).",
+        fg=typer.colors.GREEN,
+    )
+
+
+@cli.command("restore-backup")
+def restore_backup(
+    source: Path = typer.Argument(..., help="Arquivo .db gerado pelo backup"),
+    yes: bool = typer.Option(False, "--yes", help="Não pedir confirmação"),
+) -> None:
+    """APAGA o PostgreSQL de DATABASE_URL e o recria a partir de um arquivo de backup."""
+    from app import backup as bk
+    from app import migrate
+
+    if not source.is_file():
+        typer.secho(f"Arquivo não encontrado: {source}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1)
+    typer.echo(f"Destino: {migrate.settings_summary()}")
+    typer.secho("Tudo o que está nesse banco será apagado e substituído pelo backup.", fg=typer.colors.YELLOW)
+    if not yes and not typer.confirm("Pare o worker antes. Continuar?"):
+        raise typer.Exit(1)
+    try:
+        counts = bk.restore_backup(source, typer.echo)
+    except (RuntimeError, FileNotFoundError) as e:
+        typer.secho(f"Erro: {e}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1) from e
+    bad = [c for c in counts if c.source is not None and c.source != c.target]
+    for c in bad:
+        typer.secho(f"{c.name}: backup {c.source}, banco {c.target}", fg=typer.colors.RED)
+    if bad:
+        raise typer.Exit(1)
+    typer.secho(f"Restauração concluída ({sum(c.target for c in counts)} linhas).", fg=typer.colors.GREEN)
+
+
 @cli.command("create-readonly-user")
 def create_readonly_user_cmd(
     name: str = typer.Option("catalog_reader", "--name"),
