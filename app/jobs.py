@@ -1,6 +1,7 @@
 """Fila de jobs e execução dos passos (compartilhado por web, CLI e worker)."""
 
 import errno
+import re
 
 import anthropic
 from sqlmodel import Session, select
@@ -156,6 +157,9 @@ def retry(session: Session, job: Job) -> Job:
     return enqueue(session, job.type, video, job.force)
 
 
+ANSI_CODES = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")  # cores do terminal que o yt-dlp põe nas mensagens
+
+
 def friendly_error(exc: BaseException) -> str:
     """Traduz erros conhecidos em mensagens para a interface."""
     if isinstance(exc, MissingApiKey):
@@ -172,7 +176,7 @@ def friendly_error(exc: BaseException) -> str:
         return f"Erro da API do Claude ({exc.status_code}): {exc.message}"[:1000]
     if youtube.is_members_only_error(exc):
         return MEMBERS_ONLY_MESSAGE
-    msg = str(exc)
+    msg = ANSI_CODES.sub("", str(exc))
     low = msg.lower()
     if "sign in to confirm" in low or "http error 403" in low:
         return (

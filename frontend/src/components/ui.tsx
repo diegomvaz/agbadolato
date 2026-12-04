@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { NotFoundError, type CarStatus } from "../api";
 import { STATUS } from "../format";
+import { useLinks } from "../links";
 import { CarPlaceholder } from "./CarPlaceholder";
 
 /** Selo de status. "Sem status" (unknown) não informa nada, então não aparece. */
@@ -21,9 +22,10 @@ export function StatusBadge({ status, size = "sm" }: { status: CarStatus; size?:
 }
 
 export function PlaceBadge({ id, name }: { id: number; name: string }) {
+  const links = useLinks();
   return (
     <Link
-      to={`/locais/${id}`}
+      to={links.place(id)}
       className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-stone-100 px-2 py-0.5 text-xs font-medium text-stone-700 hover:bg-stone-200"
     >
       📍 {name}

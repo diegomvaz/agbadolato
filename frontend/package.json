@@ -3,10 +3,12 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Catálogo público da Coleção AG Badolato (React + Vite)",
+  "description": "Catálogo público e painel admin da Coleção AG Badolato (React + Vite)",
   "scripts": {
     "dev": "vite",
+    "dev:admin": "vite --mode admin",
     "build": "tsc -b && vite build",
+    "build:admin": "tsc -b && vite build --mode admin",
     "preview": "vite preview",
     "typecheck": "tsc -b"
   },

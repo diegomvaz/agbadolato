@@ -1,16 +1,31 @@
+import type { ReactNode } from "react";
 import { Link } from "react-router";
 import type { TimelineEvent } from "../api";
 import { EVENT, formatDate, formatTime } from "../format";
+import { useLinks } from "../links";
 import { playFromEvent, usePlayer } from "./Player";
 import { CarImage, PlaceBadge, StatusBadge } from "./ui";
 
-/** Linha do tempo vertical. Com `showCar`, cada item mostra de qual carro é (locais, pessoas, início). */
-export function Timeline({ events, showCar = false, showVideo = true }: { events: TimelineEvent[]; showCar?: boolean; showVideo?: boolean }) {
+/**
+ * Linha do tempo vertical. Com `showCar`, cada item mostra de qual carro é (locais, pessoas, início).
+ * `actions` acrescenta controles a cada item (no admin: remover o evento).
+ */
+export function Timeline({
+  events,
+  showCar = false,
+  showVideo = true,
+  actions,
+}: {
+  events: TimelineEvent[];
+  showCar?: boolean;
+  showVideo?: boolean;
+  actions?: (e: TimelineEvent) => ReactNode;
+}) {
   if (!events.length) return <p className="text-sm text-stone-500">Nenhuma atualização registrada.</p>;
   return (
     <ol className="relative space-y-6 border-l-2 border-stone-200 pl-6 sm:pl-8">
       {events.map((e) => (
-        <TimelineItem key={e.id} event={e} showCar={showCar} showVideo={showVideo} />
+        <TimelineItem key={e.id} event={e} showCar={showCar} showVideo={showVideo} actions={actions} />
       ))}
     </ol>
   );
@@ -38,8 +53,19 @@ export function PlayButton({ event: e, label, withThumb = false }: { event: Time
   );
 }
 
-function TimelineItem({ event: e, showCar, showVideo }: { event: TimelineEvent; showCar: boolean; showVideo: boolean }) {
+function TimelineItem({
+  event: e,
+  showCar,
+  showVideo,
+  actions,
+}: {
+  event: TimelineEvent;
+  showCar: boolean;
+  showVideo: boolean;
+  actions?: (e: TimelineEvent) => ReactNode;
+}) {
   const kind = EVENT[e.type];
+  const links = useLinks();
   return (
     <li className="relative" id={`evento-${e.id}`}>
       <span className="absolute -left-[39px] top-0 flex h-8 w-8 items-center justify-center rounded-full bg-white text-sm shadow ring-2 ring-stone-200 sm:-left-[47px]">
@@ -52,10 +78,11 @@ function TimelineItem({ event: e, showCar, showVideo }: { event: TimelineEvent; 
           <span className="font-medium text-stone-600">{kind.label}</span>
           {e.new_status && <StatusBadge status={e.new_status} />}
           {e.warehouse && <PlaceBadge {...e.warehouse} />}
+          {actions && <span className="ml-auto">{actions(e)}</span>}
         </div>
 
         {showCar && e.car && (
-          <Link to={`/carros/${e.car.id}`} className="mt-3 flex items-center gap-3 hover:text-brass-600">
+          <Link to={links.car(e.car.id)} className="mt-3 flex items-center gap-3 hover:text-brass-600">
             <CarImage src={e.car_image} alt="" className="h-10 w-14 shrink-0 rounded-md" />
             <span className="font-display text-lg font-semibold leading-tight">{e.car.name}</span>
           </Link>
@@ -74,7 +101,7 @@ function TimelineItem({ event: e, showCar, showVideo }: { event: TimelineEvent; 
         {e.people.length > 0 && (
           <div className="mt-3 flex flex-wrap gap-1.5">
             {e.people.map((p) => (
-              <Link key={p.id} to={`/pessoas/${p.id}`} className="rounded-full bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-800 hover:bg-sky-100">
+              <Link key={p.id} to={links.person(p.id)} className="rounded-full bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-800 hover:bg-sky-100">
                 👤 {p.name}
               </Link>
             ))}

@@ -1,7 +1,7 @@
 """API JSON somente leitura do catálogo (`/api`), consumida pelo frontend React do app público.
 
-É a única coisa registrada no app público (PUBLIC_MODE). O admin também a inclui, para o
-`npm run dev` do frontend poder usar o admin local como backend.
+É a única coisa registrada no app público (PUBLIC_MODE). O admin também a inclui: o painel React
+do admin lê o catálogo por ela, e o `npm run dev` do site público usa o admin local como backend.
 """
 
 from collections import defaultdict
@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from sqlmodel import Session, func, select
 
-from app import schemas, ui
+from app import labels, schemas
 from app.config import get_settings
 from app.db import get_session
 from app.models import Car, CarAlias, CarEvent, CarPhoto, CarStatus, EventType, Person, Video, Warehouse
@@ -19,7 +19,7 @@ from app.services import catalog_views as views
 
 router = APIRouter(prefix="/api", tags=["catálogo"])
 
-# não usa app.web: o app público não carrega templates
+# a sessão do banco vem direto de app.db (o app público não carrega as rotas do admin)
 SessionDep = Annotated[Session, Depends(get_session)]
 
 
@@ -109,10 +109,10 @@ def meta(session: SessionDep):
         total_events=session.exec(select(func.count()).select_from(CarEvent)).one(),
         total_videos=session.exec(select(func.count(func.distinct(CarEvent.video_id)))).one(),
         statuses=[
-            schemas.StatusCount(status=s, label=ui.CAR_STATUS_LABELS[s], count=counts.get(s.value, 0))
+            schemas.StatusCount(status=s, label=labels.CAR_STATUS_LABELS[s], count=counts.get(s.value, 0))
             for s in CarStatus
         ],
-        event_types=[schemas.Label(value=t.value, label=ui.EVENT_TYPE_LABELS[t]) for t in EventType],
+        event_types=[schemas.Label(value=t.value, label=labels.EVENT_TYPE_LABELS[t]) for t in EventType],
         makes=sorted({m for m in session.exec(select(Car.make)) if m}),
         warehouses=[schemas.Ref(id=w.id, name=w.name) for w in session.exec(select(Warehouse).order_by(Warehouse.name))],
         channel_url=get_settings().channel_url,

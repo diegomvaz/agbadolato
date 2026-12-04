@@ -23,8 +23,15 @@ admin = [
     "nvidia-cudnn-cu12>=9,<10; sys_platform == 'win32'",
     "anthropic>=1.0",
 ]
+dev = [
+    "pytest>=8.3",
+]
 
 [tool.uv]
 package = false
 # `uv run` / `uv sync` no PC instalam o admin; o Dockerfile usa --no-default-groups
-default-groups = ["admin"]
+default-groups = ["admin", "dev"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

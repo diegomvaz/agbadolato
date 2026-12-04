@@ -38,7 +38,7 @@ O status e o galpão de um carro são **derivados** (`catalog.recompute_car_stat
 | Camada | Tecnologia |
 |---|---|
 | Linguagem / ambiente | Python 3.12 + `uv` |
-| Web (admin) | FastAPI + Jinja2 + HTMX + Tailwind (CDN), sem build |
+| Web (admin) | API JSON `/api/admin` (FastAPI, `routes/admin/` + `admin_schemas.py`) + React em `frontend/src/admin` (mesmo projeto e tema do público), compilado com `npm run build:admin` e servido pelo próprio FastAPI |
 | Web (público) | API JSON `/api` (FastAPI, `routes/api.py` + `schemas.py`) + frontend em `frontend/`: Vite 6 + React 19 + TypeScript, React Router 7, TanStack Query, Tailwind 4, servido por nginx |
 | Banco | PostgreSQL 17 + SQLModel (`DATABASE_URL`). Produção: na VPS (Coolify), acessado do PC pelo Tailscale. Sem `DATABASE_URL`, cai no SQLite antigo (`data/app.db`) |
 | Deploy | Coolify, `docker-compose.coolify.yml`: `db` + `api` + `frontend`. O admin roda nativo no PC com `uv run`. Backup manual pelo admin (menu Backup → arquivo `.db` SQLite em `backups/`, fora do git; `cli restore-backup` para restaurar) |
@@ -57,13 +57,20 @@ O mesmo código roda de dois jeitos, sobre o **mesmo banco PostgreSQL**:
   (nginx com o build do React, que encaminha `/api` para o `api`: mesma origem, sem CORS). A API não cria tabelas
   e conecta como `catalog_reader`, que só tem `SELECT` nas tabelas do catálogo (`migrate.PUBLIC_TABLES`). A imagem
   da API não instala o grupo `admin` do `pyproject.toml` (yt-dlp, faster-whisper, anthropic).
-- As consultas de exibição (busca, cartões, linha do tempo) ficam em `services/catalog_views.py` e servem tanto as
-  telas HTMX (`routes/catalog.py`) quanto a API (`routes/api.py`). Os tipos em `frontend/src/api.ts` espelham `app/schemas.py`.
-- Rotas que escrevem ficam em `routes/catalog_admin.py` (incluído antes de `catalog.py`). As telas HTMX do catálogo
-  continuam existindo no admin, com edição; a migração do admin para React é a próxima etapa, tela por tela.
+- As consultas de exibição (busca, cartões, linha do tempo) ficam em `services/catalog_views.py` e servem a API
+  pública (`routes/api.py`), que o admin também usa para ler o catálogo. Os tipos em `frontend/src/api.ts` espelham `app/schemas.py`.
+- O admin tem a própria API, `/api/admin` (`routes/admin/`: vídeos, fila, revisão, catálogo, backup), registrada **só com
+  `PUBLIC_MODE=false`**: é ali que ficam todas as escritas. As consultas dela ficam em `services/admin_views.py` e
+  `services/review_views.py`; os tipos em `frontend/src/admin/api.ts` espelham `app/admin_schemas.py`. Conflitos
+  (`ReviewError`, vídeo de membros, sem áudio…) voltam como `409 {"detail": "<mensagem>"}`, mostrada num aviso na tela.
+- O painel admin é React (`frontend/admin.html` → `src/admin/`), no mesmo projeto Vite do público: reaproveita tipos,
+  `format.ts`, componentes (os links passam pelo `LinksProvider` de `src/links.tsx`) e o tema. O FastAPI do admin serve
+  `frontend/dist-admin` (gerado por `npm run build:admin`) e devolve o `admin.html` para qualquer rota fora de `/api`.
+  As URLs são as de antes: `/`, `/videos/<id>`, `/jobs`, `/review`, `/review/<id>`, `/cars`, `/warehouses`, `/people`, `/backup`.
 - A foto principal fica no banco (`CarPhoto`, servida em `/api/cars/<id>/photo`), porque o app público não tem os vídeos.
   Caminhos de arquivos gravados no banco são **relativos a `MEDIA_DIR`** (`paths.relative_to_media` / `paths.from_media`).
-- Frontend em dev: `cd frontend && npm run dev` (http://localhost:5173), com proxy de `/api` para o admin em `127.0.0.1:8000`.
+- Frontend em dev: `cd frontend && npm run dev` (público, http://localhost:5173) ou `npm run dev:admin` (admin, http://localhost:5174),
+  os dois com proxy de `/api` para o admin em `127.0.0.1:8000`. Depois de mudar o admin, `npm run build:admin` para o `uv run` servir a versão nova.
 
 ## Estrutura de pastas
 
@@ -73,24 +80,26 @@ agbadolato/
   Dockerfile, .dockerignore                        # imagem da API pública
   docker-compose.yml                               # local: db + api + frontend (http://127.0.0.1:8080)
   docker-compose.coolify.yml                       # produção (Coolify): db + api + frontend
-  frontend/             # React (Vite): src/api.ts, src/pages/, src/components/, Dockerfile + nginx.conf
+  frontend/             # React (Vite): público (index.html, src/pages/) e admin (admin.html, src/admin/); Dockerfile + nginx.conf só do público
   logo.png, logo2.jpg   # logos do canal (podem ir para assets/)
   app/
     main.py             # FastAPI: create_app() inclui os routers conforme PUBLIC_MODE
-    web.py              # templates, sessão e respostas comuns das rotas
-    routes/             # api.py (JSON público), videos.py, queue.py (fila/worker), review.py, backup.py, catalog.py, catalog_admin.py
-    schemas.py          # modelos de resposta da API
+    routes/             # api.py (JSON público, somente leitura) e admin/ (JSON do admin: videos, jobs, review, catalog, backup)
+    schemas.py          # modelos de resposta da API pública
+    admin_schemas.py    # modelos de entrada e saída da API do admin
+    labels.py           # rótulos pt-BR de status e tipos de evento (API pública)
     migrate.py          # SQLite -> PostgreSQL e usuário só de leitura
     backup.py           # backup do PostgreSQL num SQLite e restauração (reusa migrate)
     config.py           # settings lidas do .env
     db.py, models.py
     jobs.py             # enqueue / cancel / retry / pipeline / passos (run_step)
-    services/           # paths, youtube, downloader, transcriber, checks, claude, extractor, catalog, catalog_views, frames
+    services/           # paths, youtube, downloader, transcriber, checks, claude, extractor, catalog, catalog_views,
+                        # admin_views, review_views, frames
     worker.py           # fila de jobs (processo separado, pistas de mídia e de IA)
     cli.py              # Typer: init-db, doctor, sync, download, transcribe, analyze, apply-corrections, worker,
                         #        release-media, migrate-to-postgres, backup, restore-backup,
                         #        create-readonly-user
-    templates/, static/
+  tests/                # pytest da API do admin (só rodam com TEST_DATABASE_URL, num banco de teste)
   corrections.txt       # correções aplicadas às transcrições (Dato -> Dart…)
   data/app.db           # SQLite antigo, origem da migração (fora do git)
   docs/SPEC-FASE1.md, docs/SPEC-FASE2.md

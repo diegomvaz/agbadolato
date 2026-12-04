@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import type { CarCard as Car } from "../api";
 import { formatDate, plural } from "../format";
+import { useLinks } from "../links";
 import { CarImage, StatusBadge } from "./ui";
 
 /** Título do carro sem o ano e a cor (que aparecem à parte no cartão). */
@@ -9,9 +10,10 @@ export function carTitle(car: Pick<Car, "make" | "model" | "version" | "nickname
 }
 
 export function CarCard({ car }: { car: Car }) {
+  const links = useLinks();
   return (
     <Link
-      to={`/carros/${car.id}`}
+      to={links.car(car.id)}
       className="group flex flex-col overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-stone-200 transition hover:-translate-y-0.5 hover:shadow-lg hover:ring-brass-400"
     >
       <div className="relative aspect-[4/3] overflow-hidden">
@@ -59,9 +61,10 @@ export function CarGridSkeleton({ n = 8 }: { n?: number }) {
 
 /** Miniatura compacta (listas de locais e pessoas). */
 export function CarChip({ car }: { car: Car }) {
+  const links = useLinks();
   return (
     <Link
-      to={`/carros/${car.id}`}
+      to={links.car(car.id)}
       className="group flex items-center gap-3 rounded-xl bg-white p-2 pr-3 ring-1 ring-stone-200 transition hover:ring-brass-400"
     >
       <CarImage src={car.image} alt="" className="h-12 w-16 shrink-0 rounded-lg" />

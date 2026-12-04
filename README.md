@@ -32,13 +32,13 @@ funcionários e galpões. Cada vídeo traz atualizações de vários carros. Est
 
 ## Stack
 
-Python 3.12 · uv · FastAPI · Jinja2 + HTMX (admin) · React + Vite + TypeScript (público) · PostgreSQL/SQLModel · Docker Compose · Coolify · yt-dlp · ffmpeg · faster-whisper (CUDA) · API do Claude
+Python 3.12 · uv · FastAPI · React + Vite + TypeScript (admin e público) · PostgreSQL/SQLModel · Docker Compose · Coolify · yt-dlp · ffmpeg · faster-whisper (CUDA) · API do Claude
 
 ## Dois apps, um banco
 
 | | Onde roda | O que faz |
 |---|---|---|
-| **Admin** | no PC, com `uv run` (precisa da GPU, do ffmpeg e dos vídeos) | tudo: sincronizar, baixar, transcrever, analisar, revisar, editar, escolher fotos |
+| **Admin** | no PC, com `uv run` (precisa da GPU, do ffmpeg e dos vídeos); telas em React (`frontend/src/admin`) | tudo: sincronizar, baixar, transcrever, analisar, revisar, editar, escolher fotos |
 | **Público** | VPS (Coolify): `frontend` (React + nginx) e `api` (FastAPI, `PUBLIC_MODE=true`) | só consulta: início, carros, ficha com linha do tempo, locais e pessoas |
 
 Os dois usam o mesmo PostgreSQL, que fica na VPS (o PC chega nele pelo Tailscale). A API pública conecta com o
@@ -50,9 +50,14 @@ usuário `catalog_reader`, que só lê as tabelas do catálogo. A foto principal
 ```bash
 cd frontend
 npm install
-npm run dev      # http://localhost:5173 — /api vai para o admin em 127.0.0.1:8000 (uv run fastapi dev app/main.py)
-npm run build    # checagem de tipos + build de produção em dist/
+npm run dev          # site público em http://localhost:5173 — /api vai para o admin em 127.0.0.1:8000
+npm run dev:admin    # painel admin em http://localhost:5174, com recarga automática (mesmo proxy de /api)
+npm run build        # checagem de tipos + build do site público em dist/ (é o que vai para o nginx)
+npm run build:admin  # checagem de tipos + build do admin em dist-admin/ (servido pelo FastAPI do admin)
 ```
+
+O mesmo projeto tem dois apps: `index.html` → `src/main.tsx` (público) e `admin.html` → `src/admin/main.tsx` (admin).
+O admin reaproveita os tipos, os componentes e o tema do público; o build público não inclui o código do admin.
 
 Para usar outro backend no dev: `API_URL=http://127.0.0.1:8001 npm run dev`.
 
@@ -114,7 +119,10 @@ uv run python -m app.cli doctor     # confere ffmpeg, yt-dlp, MEDIA_DIR, banco e
 Abra **dois terminais** na pasta do projeto:
 
 ```bash
-# terminal 1 — interface web (http://127.0.0.1:8000)
+# uma vez, e de novo depois de mudar o código do frontend: compila o painel admin
+cd frontend && npm install && npm run build:admin && cd ..
+
+# terminal 1 — painel admin (http://127.0.0.1:8000)
 uv run fastapi dev app/main.py --host 127.0.0.1
 
 # terminal 2 — worker: pista de mídia (baixa e transcreve) e pista de IA (analisa), em paralelo
