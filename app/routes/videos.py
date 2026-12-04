@@ -53,6 +53,7 @@ class VideoFilters:
     date_from: str
     date_to: str
     tab: str
+    members: str  # "" = todos, "hide" = sem os exclusivos para membros, "only" = só eles
 
 
 def video_filters(
@@ -61,8 +62,11 @@ def video_filters(
     date_from: str = "",
     date_to: str = "",
     tab: str = "",
+    members: str = "",
 ) -> VideoFilters:
-    return VideoFilters(status=status, q=q.strip(), date_from=date_from, date_to=date_to, tab=tab)
+    return VideoFilters(
+        status=status, q=q.strip(), date_from=date_from, date_to=date_to, tab=tab, members=members
+    )
 
 
 FiltersDep = Annotated[VideoFilters, Depends(video_filters)]
@@ -80,6 +84,10 @@ def _videos_context(session: Session, filters: VideoFilters, page: int) -> dict:
         stmt = stmt.where(Video.published_at < datetime.combine(d + timedelta(days=1), time.min))
     if filters.tab:
         stmt = stmt.where(Video.source_tab == filters.tab)
+    if filters.members == "hide":
+        stmt = stmt.where(Video.members_only.is_(False))
+    elif filters.members == "only":
+        stmt = stmt.where(Video.members_only.is_(True))
 
     total = session.exec(select(func.count()).select_from(stmt.subquery())).one()
     pages = max(1, -(-total // PAGE_SIZE))

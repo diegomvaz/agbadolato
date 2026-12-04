@@ -43,6 +43,14 @@
       {% endfor %}
     </select>
   </label>
+  <label class="flex flex-col text-xs text-stone-600 gap-1">
+    Membros
+    <select class="input" name="members">
+      <option value="">Todos</option>
+      <option value="hide" {{ 'selected' if filters.members == 'hide' }}>Sem os de membros</option>
+      <option value="only" {{ 'selected' if filters.members == 'only' }}>Só de membros</option>
+    </select>
+  </label>
   <fieldset class="flex flex-col text-xs text-stone-600 gap-1">
     <legend class="mb-1">Status</legend>
     <div class="flex flex-wrap gap-x-3 gap-y-1">
