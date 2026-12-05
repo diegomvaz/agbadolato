@@ -31,21 +31,6 @@ export function TypeBreakdown({ types, onSelect }: { types: TypeCount[]; onSelec
   );
 }
 
-/** Faixa de números da ficha. */
-export function StatsStrip({ items }: { items: { label: string; value: string; hint?: string }[] }) {
-  return (
-    <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl bg-stone-200 ring-1 ring-stone-200 sm:grid-cols-3 lg:grid-cols-5 [&>div:last-child:nth-child(odd)]:col-span-2 lg:[&>div:last-child:nth-child(odd)]:col-span-1">
-      {items.map((it) => (
-        <div key={it.label} className="flex flex-col justify-center bg-white px-4 py-2.5">
-          <dt className="text-[10px] uppercase tracking-wide text-stone-400">{it.label}</dt>
-          <dd className="mt-0.5 text-[15px] font-semibold leading-snug text-stone-800">{it.value}</dd>
-          {it.hint && <dd className="truncate text-[11px] text-stone-500">{it.hint}</dd>}
-        </div>
-      ))}
-    </dl>
-  );
-}
-
 /** Sequência de passos (status ou locais) com a data em que cada um começou; o último é o atual. */
 export function JourneyRow({ title, steps, empty }: { title: string; steps: JourneyStep[]; empty: string }) {
   return (

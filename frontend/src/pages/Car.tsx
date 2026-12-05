@@ -3,11 +3,11 @@ import { Link, useParams, useSearchParams } from "react-router";
 import { useCar, type EventType } from "../api";
 import { carTitle } from "../components/CarCard";
 import { ActivityChart } from "../components/car/ActivityChart";
-import { JourneyRow, PeopleList, StatsStrip, TypeBreakdown } from "../components/car/Insights";
+import { JourneyRow, PeopleList, TypeBreakdown } from "../components/car/Insights";
 import { MonthsTab, TypesTab, VideosTab } from "../components/car/Tabs";
 import { CarImage, PlaceBadge, QueryState, StatusBadge } from "../components/ui";
 import { activityBuckets, journey, monthGroups, peopleCounts, typeCounts, videoGroups } from "../carStats";
-import { capitalize, formatDate, plural, useTitle } from "../format";
+import { useTitle } from "../format";
 
 const FIELDS = [
   ["make", "Marca"],
@@ -90,14 +90,6 @@ export function Car() {
   const path = journey(events);
   const people = peopleCounts(events);
   const videos = videoGroups(events);
-  const oldest = events.at(-1);
-  const busiest = [...buckets].sort((a, b) => b.events.length - a.events.length)[0];
-  // tipo mais frequente; com empate no topo, mostra "Empate" e os tipos empatados
-  const topTypes = types.filter((t) => t.count === types[0]?.count);
-  const frequent =
-    topTypes.length === 1
-      ? { value: `${topTypes[0].icon} ${topTypes[0].label}`, hint: plural(topTypes[0].count, "vez", "vezes") }
-      : { value: "Empate", hint: topTypes.map((t) => t.label).join(", ") };
 
   // a ficha aparece logo abaixo do topo, antes dos números (celular e desktop)
   const fichaCard = (
@@ -139,20 +131,6 @@ export function Car() {
       </section>
 
       <div className="container-page relative -mt-6">{fichaCard}</div>
-
-      {events.length > 0 && (
-        <div className="container-page relative mt-4">
-          <StatsStrip
-            items={[
-              { label: "Primeira aparição", value: formatDate(oldest?.date) },
-              { label: "Última atualização", value: formatDate(c.last_date) },
-              { label: "Vídeos", value: String(videos.length), hint: plural(events.length, "citação", "citações") },
-              { label: "Período mais falado", value: busiest ? capitalize(busiest.long) : "", hint: busiest && plural(busiest.events.length, "atualização", "atualizações") },
-              { label: "Mais frequente", ...frequent },
-            ]}
-          />
-        </div>
-      )}
 
       {events.length > 0 && (
         <section className="container-page mt-10 grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
