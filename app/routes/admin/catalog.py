@@ -111,6 +111,29 @@ def delete_event(session: SessionDep, event_id: int):
     return s.Message(message="Evento removido; status e local do carro recalculados.")
 
 
+@router.post("/events/{event_id}/move", response_model=s.Message)
+def move_event(session: SessionDep, event_id: int, body: s.MoveIn):
+    """Separa fichas: passa o evento para outro carro (os dois têm o estado recalculado)."""
+    event = session.get(CarEvent, event_id)
+    if event is None:
+        raise not_found("Evento não encontrado.")
+    target = _car_or_404(session, body.car_id)
+    with review_errors():
+        catalog.move_event(session, event, target)
+    return s.Message(message=f"Evento movido para “{catalog.car_display_name(target)}”.")
+
+
+@router.post("/cars/{car_id}/aliases/{alias_id}/move", response_model=s.Message)
+def move_alias(session: SessionDep, car_id: int, alias_id: int, body: s.MoveIn):
+    alias = session.get(CarAlias, alias_id)
+    if alias is None or alias.car_id != car_id:
+        raise not_found("Alias não encontrado.")
+    target = _car_or_404(session, body.car_id)
+    with review_errors():
+        catalog.move_alias(session, alias, target)
+    return s.Message(message=f"Alias movido para “{catalog.car_display_name(target)}”.")
+
+
 @router.post("/cars/{car_id}/merge", response_model=s.Message)
 def merge_cars(session: SessionDep, car_id: int, body: s.MergeIn):
     keep, remove = _car_or_404(session, car_id), _car_or_404(session, body.other_id)

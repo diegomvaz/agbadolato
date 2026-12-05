@@ -584,3 +584,35 @@ def delete_event(session: Session, event: CarEvent) -> None:
     session.flush()
     recompute_car_state(session, {car_id})
     session.commit()
+
+
+# ---------- separar fichas (dois carros que viraram um) ----------
+
+
+def move_event(session: Session, event: CarEvent, target: Car) -> None:
+    """Passa um evento para outro carro; o status e o local dos dois são recalculados."""
+    if event.car_id == target.id:
+        raise ReviewError("O evento já é deste carro.")
+    source_id = event.car_id
+    event.car_id = target.id
+    session.add(event)
+    if event.suggestion_id is not None:  # a sugestão aprovada passa a apontar para o carro certo
+        session.execute(
+            update(Suggestion).where(Suggestion.id == event.suggestion_id).values(target_car_id=target.id)
+        )
+    session.flush()
+    recompute_car_state(session, {source_id, target.id})
+    session.commit()
+
+
+def move_alias(session: Session, alias: CarAlias, target: Car) -> None:
+    """Passa um alias para outro carro (se o outro já tem o mesmo alias, este só é removido)."""
+    if alias.car_id == target.id:
+        raise ReviewError("O alias já é deste carro.")
+    existing = {normalize(a.alias) for a in session.exec(select(CarAlias).where(CarAlias.car_id == target.id))}
+    if normalize(alias.alias) in existing:
+        session.delete(alias)
+    else:
+        alias.car_id = target.id
+        session.add(alias)
+    session.commit()

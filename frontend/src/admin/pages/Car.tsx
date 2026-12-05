@@ -5,6 +5,7 @@ import { CarImage, PlaceBadge, StatusBadge } from "../../components/ui";
 import { EVENT, formatDate, plural, useTitle } from "../../format";
 import { api, useAdminCar, useAdminCars, useFrames, type AdminCar } from "../api";
 import { CarForm } from "../components/CarForm";
+import { CarPicker } from "../components/CarPicker";
 import { ErrorState } from "../components/States";
 import { AdminHeader, Button, Card, Field, PageSkeleton, inputClass } from "../components/ui";
 import { useAction, useFeedback } from "../feedback";
@@ -38,6 +39,27 @@ function CarPage({ data }: { data: AdminCar }) {
     confirm: { text: "Remover este evento da linha do tempo? O status e o local do carro serão recalculados.", danger: true, confirmLabel: "Remover" },
   });
 
+  // separar fichas: mover um evento ou alias para outro carro (os dois carros são recarregados)
+  const [moving, setMoving] = useState<Moving | null>(null);
+  const { confirm } = useFeedback();
+  const allCars = [["admin", "car"], ["admin", "cars"], ["car"], ["cars"], ["meta"], ["warehouses"], ["warehouse"]];
+  const move = useAction(
+    (v: { what: Moving; carId: number }) =>
+      v.what.kind === "event"
+        ? api.post(`/events/${v.what.id}/move`, { car_id: v.carId })
+        : api.post(`/cars/${car.id}/aliases/${v.what.id}/move`, { car_id: v.carId }),
+    { invalidate: allCars },
+  );
+  const pickTarget = async (target: { id: number; name: string }) => {
+    if (!moving) return;
+    const what = moving.kind === "event" ? "este evento" : `o alias “${moving.label}”`;
+    setMoving(null);
+    const extra = moving.kind === "event" ? " O status e o local dos dois carros serão recalculados." : "";
+    if (await confirm(`Mover ${what} para “${target.name}” (#${target.id})?${extra}`, { confirmLabel: "Mover" })) {
+      move.run({ what: moving, carId: target.id });
+    }
+  };
+
   const openPicker = () => {
     if (pickerRef.current) pickerRef.current.open = true;
     pickerRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -69,7 +91,7 @@ function CarPage({ data }: { data: AdminCar }) {
             {car.warehouse && <PlaceBadge {...car.warehouse} />}
             {car.state_as_of && <span className="text-xs text-stone-500">desde o vídeo de {formatDate(car.state_as_of)}</span>}
           </div>
-          <p className="text-xs text-stone-500">Status e local vêm do evento mais recente (pela data do vídeo). Para mudá-los, aprove ou remova eventos.</p>
+          <p className="text-xs text-stone-500">Status e local vêm do evento mais recente (pela data do vídeo). Para mudá-los, aprove, remova ou mova eventos.</p>
           <p className="text-sm text-stone-600">
             {plural(car.events, "evento", "eventos")} em {plural(car.videos.length, "vídeo", "vídeos")}
           </p>
@@ -90,9 +112,18 @@ function CarPage({ data }: { data: AdminCar }) {
           <Timeline
             events={car.timeline}
             actions={(e) => (
-              <button className="text-xs text-stone-400 hover:text-red-700" title="Remover este evento" onClick={() => deleteEvent.run(e.id)}>
-                remover
-              </button>
+              <span className="flex gap-3">
+                <button
+                  className="text-xs text-stone-400 hover:text-brass-600"
+                  title="Este evento é de outro carro (ex.: dois carros iguais numa ficha só)"
+                  onClick={() => setMoving({ kind: "event", id: e.id, label: e.description })}
+                >
+                  mover
+                </button>
+                <button className="text-xs text-stone-400 hover:text-red-700" title="Remover este evento" onClick={() => deleteEvent.run(e.id)}>
+                  remover
+                </button>
+              </span>
             )}
           />
         </section>
@@ -102,7 +133,7 @@ function CarPage({ data }: { data: AdminCar }) {
             <h2 className="mb-3 font-semibold">Ficha</h2>
             <CarForm key={car.id} initial={car} submitLabel="Salvar ficha" busy={save.pending} onSubmit={(f) => save.run(f)} />
           </Card>
-          <Aliases data={data} invalidate={invalidate} />
+          <Aliases data={data} invalidate={invalidate} onMove={(a) => setMoving({ kind: "alias", id: a.id, label: a.alias })} />
           <Card className="space-y-2 p-4">
             <h2 className="font-semibold">Vídeos em que aparece</h2>
             <ul className="space-y-1 text-sm">
@@ -123,8 +154,23 @@ function CarPage({ data }: { data: AdminCar }) {
           <MergeCar carId={car.id} invalidate={invalidate} />
         </aside>
       </div>
+      {moving && (
+        <CarPicker
+          title={moving.kind === "event" ? "Mover evento para outro carro" : "Mover alias para outro carro"}
+          description={moving.kind === "event" ? `“${moving.label}”` : `Alias “${moving.label}”`}
+          excludeId={car.id}
+          onPick={pickTarget}
+          onClose={() => setMoving(null)}
+        />
+      )}
     </div>
   );
+}
+
+interface Moving {
+  kind: "event" | "alias";
+  id: number;
+  label: string;
 }
 
 function FramePicker({ carId, cover }: { carId: number; cover: string | null }) {
@@ -173,7 +219,7 @@ function FramePicker({ carId, cover }: { carId: number; cover: string | null }) 
   );
 }
 
-function Aliases({ data, invalidate }: { data: AdminCar; invalidate: unknown[][] }) {
+function Aliases({ data, invalidate, onMove }: { data: AdminCar; invalidate: unknown[][]; onMove: (a: { id: number; alias: string }) => void }) {
   const [alias, setAlias] = useState("");
   const add = useAction((a: string) => api.post(`/cars/${data.car.id}/aliases`, { alias: a }), { invalidate, onSuccess: () => setAlias("") });
   const remove = useAction((aliasId: number) => api.del(`/cars/${data.car.id}/aliases/${aliasId}`), { invalidate, toast: false });
@@ -189,6 +235,9 @@ function Aliases({ data, invalidate }: { data: AdminCar; invalidate: unknown[][]
         {data.alias_items.map((a) => (
           <span key={a.id} className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2 py-0.5 text-xs text-stone-700">
             {a.alias}
+            <button className="text-stone-400 hover:text-brass-600" onClick={() => onMove(a)} title="Mover para outro carro" aria-label={`Mover ${a.alias} para outro carro`}>
+              ⇄
+            </button>
             <button className="text-stone-400 hover:text-red-700" onClick={() => remove.run(a.id)} aria-label={`Remover ${a.alias}`}>
               ✕
             </button>

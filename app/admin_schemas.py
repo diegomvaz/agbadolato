@@ -325,6 +325,10 @@ class FrameGroupOut(BaseModel):
     times: list[int]
 
 
+class MoveIn(BaseModel):
+    car_id: int  # carro de destino
+
+
 class CoverIn(BaseModel):
     frame: str | None = None  # None remove a foto
 

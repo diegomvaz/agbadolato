@@ -313,3 +313,39 @@ def test_warehouses_and_people(client, session):
     session.expire_all()
     person = session.get(Person, p1_id)
     assert (person.role, person.notes) == ("funileiro", None)
+
+
+def test_move_event_and_alias_between_cars(client, session):
+    """Separar fichas: dois carros iguais que viraram uma ficha só."""
+    v = _analyzed_video(session)
+    client.post(f"/api/admin/review/{v.youtube_id}/approve")
+    session.expire_all()
+    source_id = session.exec(
+        select(Suggestion.result_id).where(Suggestion.video_id == v.id, Suggestion.kind == SuggestionKind.new_car)
+    ).one()
+    target_id = client.post("/api/admin/cars", json={"make": "Dodge", "model": "Dart", "color": "verde"}).json()["id"]
+    first = session.exec(select(CarEvent).where(CarEvent.car_id == source_id).order_by(CarEvent.timestamp_s)).first()
+    first_id, suggestion_id = first.id, first.suggestion_id
+
+    assert client.post(f"/api/admin/events/{first_id}/move", json={"car_id": source_id}).status_code == 409
+    assert client.post(f"/api/admin/events/{first_id}/move", json={"car_id": 999999999}).status_code == 404
+    assert client.post(f"/api/admin/events/{first_id}/move", json={"car_id": target_id}).status_code == 200
+    session.expire_all()
+    assert session.get(CarEvent, first_id).car_id == target_id
+    assert session.get(Suggestion, suggestion_id).target_car_id == target_id
+    # o estado vem do evento: o destino ganha o status, a origem perde
+    assert session.get(Car, target_id).status == CarStatus.restoration_queue
+    assert session.get(Car, source_id).status == CarStatus.unknown
+
+    alias = session.exec(select(CarAlias).where(CarAlias.car_id == source_id)).first()
+    alias_id, alias_text = alias.id, alias.alias
+    assert client.post(f"/api/admin/cars/{target_id}/aliases/{alias_id}/move", json={"car_id": source_id}).status_code == 404
+    assert client.post(f"/api/admin/cars/{source_id}/aliases/{alias_id}/move", json={"car_id": target_id}).status_code == 200
+    session.expire_all()
+    assert session.get(CarAlias, alias_id).car_id == target_id
+    # mover para um carro que já tem o mesmo alias só remove o repetido
+    client.post(f"/api/admin/cars/{source_id}/aliases", json={"alias": alias_text})
+    dup_id = session.exec(select(CarAlias.id).where(CarAlias.car_id == source_id, CarAlias.alias == alias_text)).one()
+    assert client.post(f"/api/admin/cars/{source_id}/aliases/{dup_id}/move", json={"car_id": target_id}).status_code == 200
+    session.expire_all()
+    assert session.get(CarAlias, dup_id) is None
