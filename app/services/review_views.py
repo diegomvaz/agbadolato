@@ -4,13 +4,15 @@ Só leem o banco (e o analysis.json, para o resumo). As ações ficam em `servic
 """
 
 import json
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from sqlmodel import Session, func, select
 
 from app.models import Analysis, Car, CarAlias, Suggestion, SuggestionKind, SuggestionState, Video, VideoStatus, Warehouse
-from app.services import catalog, paths
+from app.services import catalog, catalog_views, paths
 
 LOW_CONFIDENCE = 0.7
 VISIBLE_STATES = (SuggestionState.pending, SuggestionState.rejected)
@@ -236,3 +238,50 @@ def link_options(session: Session, video: Video, q: str, limit: int = 15) -> Lin
         if needle in catalog.normalize(name):
             pendings.append((s, name, session.get(Video, s.video_id)))
     return LinkOptions(cars[:limit], pendings[:limit])
+
+
+# ---------- carros citados nos textos da análise ----------
+
+# o Claude cita os carros pelo código que recebe no catálogo ("car:62", "pending:15")
+MENTION = re.compile(r"\b(car|pending):(\d+)\b")
+
+
+@dataclass
+class Mention:
+    kind: str  # "car" ou "pending"
+    id: int
+    name: str
+    status: str | None = None
+    warehouse: str | None = None
+    image: str | None = None
+    video_title: str | None = None  # carro novo pendente: vídeo em que foi proposto
+    video_date: datetime | None = None
+
+
+def mentions(session: Session, texts: list[str]) -> dict[str, Mention]:
+    """Resolve os códigos citados nos textos ({"car:62": Mention, ...}); códigos inexistentes ficam de fora."""
+    car_ids: set[int] = set()
+    pending_ids: set[int] = set()
+    for text in texts:
+        for kind, num in MENTION.findall(text or ""):
+            (car_ids if kind == "car" else pending_ids).add(int(num))
+    result: dict[str, Mention] = {}
+    if car_ids:
+        cars = session.exec(select(Car).where(Car.id.in_(car_ids))).all()
+        for row in catalog_views.car_rows(session, list(cars)):
+            c = row.car
+            result[f"car:{c.id}"] = Mention(
+                "car", c.id, row.name, status=c.status.value, warehouse=row.warehouse, image=row.image
+            )
+    if pending_ids:
+        sugs = session.exec(
+            select(Suggestion).where(Suggestion.id.in_(pending_ids), Suggestion.kind == SuggestionKind.new_car)
+        ).all()
+        videos = {v.id: v for v in session.exec(select(Video).where(Video.id.in_({x.video_id for x in sugs})))}
+        for x in sugs:
+            v = videos.get(x.video_id)
+            result[f"pending:{x.id}"] = Mention(
+                "pending", x.id, catalog.identification_name(x.payload.get("identification", {})),
+                video_title=v.title if v else None, video_date=v.published_at if v else None,
+            )
+    return result

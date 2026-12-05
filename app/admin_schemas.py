@@ -204,6 +204,19 @@ class ReviewOptions(BaseModel):
     low_confidence: float
 
 
+class MentionOut(BaseModel):
+    """Carro citado num texto da análise ("car:62" ou "pending:15"), para mostrar pelo nome."""
+
+    kind: str  # "car" ou "pending"
+    id: int
+    name: str
+    status: CarStatus | None
+    warehouse: str | None
+    image: str | None
+    video_title: str | None
+    video_date: datetime | None
+
+
 class ReviewVideo(BaseModel):
     video: VideoRow
     analysis: AnalysisOut | None
@@ -213,6 +226,7 @@ class ReviewVideo(BaseModel):
     warehouses: list[SuggestionOut]
     people: list[SuggestionOut]
     options: ReviewOptions
+    mentions: dict[str, MentionOut]  # códigos citados em link_reason e review_note
 
 
 class LinkCar(BaseModel):

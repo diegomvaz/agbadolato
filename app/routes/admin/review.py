@@ -73,6 +73,9 @@ def _group_out(g: review_views.ReviewGroup) -> s.ReviewGroupOut:
 def review_video(session: SessionDep, youtube_id: str):
     video = video_or_404(session, youtube_id)
     analysis = review_views.latest_analysis(session, video)
+    groups = review_views.groups(session, video)
+    texts = [x.link_reason or "" for g in groups for x in (g.new_car, g.update) if x is not None]
+    texts += [g.review_note or "" for g in groups]
     return s.ReviewVideo(
         video=video_row(video),
         analysis=(
@@ -89,7 +92,7 @@ def review_video(session: SessionDep, youtube_id: str):
         ),
         summary=review_views.summary(analysis),
         can_approve=video.status == VideoStatus.analyzed,
-        groups=[_group_out(g) for g in review_views.groups(session, video)],
+        groups=[_group_out(g) for g in groups],
         warehouses=[suggestion_out(x) for x in review_views.named(session, video, SuggestionKind.new_warehouse)],
         people=[suggestion_out(x) for x in review_views.named(session, video, SuggestionKind.new_person)],
         options=s.ReviewOptions(
@@ -99,6 +102,7 @@ def review_video(session: SessionDep, youtube_id: str):
             warehouses=review_views.warehouse_names(session),
             low_confidence=review_views.LOW_CONFIDENCE,
         ),
+        mentions={k: s.MentionOut(**vars(m)) for k, m in review_views.mentions(session, texts).items()},
     )
 
 

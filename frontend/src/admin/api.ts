@@ -164,6 +164,18 @@ export interface ReviewOptions {
   low_confidence: number;
 }
 
+/** Carro citado num texto da análise ("car:62" ou "pending:15"). */
+export interface Mention {
+  kind: "car" | "pending";
+  id: number;
+  name: string;
+  status: CarStatus | null;
+  warehouse: string | null;
+  image: string | null;
+  video_title: string | null;
+  video_date: string | null;
+}
+
 export interface ReviewVideo {
   video: VideoRow;
   analysis: Analysis | null;
@@ -173,6 +185,7 @@ export interface ReviewVideo {
   warehouses: Suggestion[];
   people: Suggestion[];
   options: ReviewOptions;
+  mentions: Record<string, Mention>;
 }
 
 export interface LinkOptions {

@@ -364,3 +364,21 @@ def test_cars_year_filter(client, session):
     # combina com os outros filtros
     both = client.get("/api/admin/cars", params={"year": "1967", "q": "esplanada"}).json()
     assert car.id in {c["id"] for c in both}
+
+
+def test_review_mentions_resolve_car_codes(client, session):
+    """Os códigos car:N / pending:N citados nos textos da análise chegam resolvidos (nome, status, local)."""
+    v = _analyzed_video(session)
+    other = Car(make="Simca", model="Alvorada", version="fase 2")
+    session.add(other)
+    session.commit()
+    new_car = session.exec(select(Suggestion).where(Suggestion.video_id == v.id, Suggestion.kind == SuggestionKind.new_car)).one()
+    new_car.link_reason = f"Parecido com o Alvorada (car:{other.id}) e com pending:{new_car.id}; car:999999999 não existe."
+    session.add(new_car)
+    session.commit()
+
+    r = client.get(f"/api/admin/review/{v.youtube_id}").json()
+    m = r["mentions"]
+    assert m[f"car:{other.id}"]["name"] == "Simca Alvorada fase 2" and m[f"car:{other.id}"]["kind"] == "car"
+    assert m[f"pending:{new_car.id}"]["kind"] == "pending" and "Dart" in m[f"pending:{new_car.id}"]["name"]
+    assert "car:999999999" not in m

@@ -20,6 +20,7 @@ import {
   type SuggestionState,
 } from "../api";
 import { PlayerFrame, SeekLink, SeekProvider } from "../components/InlinePlayer";
+import { MentionText } from "../components/MentionText";
 import { ErrorState } from "../components/States";
 import { Button, Card, Chip, PageSkeleton, Spinner, VideoStatusChip, inputClass } from "../components/ui";
 import { useAction, useFeedback } from "../feedback";
@@ -279,6 +280,11 @@ function GroupCard({ g, data }: { g: ReviewGroup; data: ReviewVideo }) {
   const yid = data.video.youtube_id;
   const head = g.new_car ?? g.update;
   const toggle = useStateToggle(yid);
+  // carro citado no texto da análise -> "vincular a este" (mesma ação do "Trocar vínculo")
+  const relink = useAction((target: string) => api.post(`/review/${yid}/link`, { group_key: g.key, target }), {
+    invalidate: [["admin", "review", yid], ["admin", "review-queue"]],
+  });
+  const linkedKey = g.car ? `car:${g.car.id}` : g.pending ? `pending:${g.pending.id}` : null;
 
   return (
     <Card
@@ -307,11 +313,16 @@ function GroupCard({ g, data }: { g: ReviewGroup; data: ReviewVideo }) {
           </div>
           {head?.link_reason && (
             <p className={`mt-1 text-xs ${g.low_confidence ? "text-amber-800" : "text-stone-500"}`}>
-              Vínculo {Math.round((head.link_confidence ?? 0) * 100)}% — {head.link_reason}
+              Vínculo {Math.round((head.link_confidence ?? 0) * 100)}% —{" "}
+              <MentionText text={head.link_reason} mentions={data.mentions} linkedKey={linkedKey} onLink={g.rejected ? undefined : (key) => relink.run(key)} />
             </p>
           )}
           {g.pending?.video && <p className="mt-1 text-xs text-stone-500">Proposto no vídeo “{g.pending.video.title}”. Aprovar este vídeo cria o carro.</p>}
-          {g.review_note && <p className="mt-1 text-xs text-amber-800">⚠ {g.review_note}</p>}
+          {g.review_note && (
+            <p className="mt-1 text-xs text-amber-800">
+              ⚠ <MentionText text={g.review_note} mentions={data.mentions} linkedKey={linkedKey} />
+            </p>
+          )}
         </div>
         <Button
           size="sm"
