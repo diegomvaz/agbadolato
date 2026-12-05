@@ -22,14 +22,14 @@ export function Places() {
           </div>
         ) : (
           <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-            {places.data.map((w) => {
+            {/* só os locais com algum carro hoje (os vazios continuam acessíveis pelo link direto e pela linha do tempo) */}
+            {places.data.filter((w) => w.cars.length > 0).map((w) => {
               const inner = (
                 <>
                   <div className="flex h-28 gap-0.5 overflow-hidden rounded-t-2xl bg-stone-200">
                     {w.cars.slice(0, 4).map((c) => (
                       <CarImage key={c.id} src={c.image} alt="" className="h-full min-w-0 flex-1" />
                     ))}
-                    {w.cars.length === 0 && <div className="flex flex-1 items-center justify-center text-sm text-stone-400">Vazio hoje</div>}
                   </div>
                   <div className="p-4">
                     <h2 className="text-xl font-semibold group-hover:text-brass-600">📍 {w.name}</h2>
