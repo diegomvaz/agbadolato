@@ -20,11 +20,11 @@ const FIELDS = [
   ["chassis", "Chassi"],
 ] as const;
 
-type Tab = "linha" | "tipo" | "videos";
+type Tab = "videos" | "linha" | "tipo";
 const TABS: { id: Tab; label: string }[] = [
+  { id: "videos", label: "Por vídeo" },
   { id: "linha", label: "Linha do tempo" },
   { id: "tipo", label: "Por tipo" },
-  { id: "videos", label: "Por vídeo" },
 ];
 
 export function Car() {
@@ -32,9 +32,11 @@ export function Car() {
   const car = useCar(id);
   useTitle(car.data?.name);
 
-  // aba, tipo e mês ficam no endereço (?aba=tipo&tipo=problem, ?mes=2026-10), para dar para compartilhar
+  // aba, tipo e mês ficam no endereço (?aba=tipo&tipo=problem, ?aba=linha&mes=2026-10), para dar para compartilhar.
+  // Sem aba, abre "Por vídeo"; um ?mes= sozinho (links antigos) abre a linha do tempo naquele mês.
   const [params, setParams] = useSearchParams();
-  const tab: Tab = (["tipo", "videos"] as const).find((t) => t === params.get("aba")) ?? "linha";
+  const aba = params.get("aba");
+  const tab: Tab = aba === "tipo" ? "tipo" : aba === "linha" || (!aba && params.get("mes")) ? "linha" : "videos";
   const selectedType = (params.get("tipo") as EventType | null) || null;
   const tabsRef = useRef<HTMLDivElement>(null);
 
@@ -42,8 +44,8 @@ export function Car() {
   const months = useMemo(() => monthGroups(events), [events]);
   const [openMonths, setOpenMonths] = useState<Set<string> | null>(null);
   const [focusMonth, setFocusMonth] = useState<string | null>(null);
-  // por padrão abre o mês pedido no endereço ou o mais recente
-  const open = openMonths ?? new Set([params.get("mes") ?? months[0]?.key].filter(Boolean) as string[]);
+  // por padrão tudo recolhido, menos o mês pedido no endereço
+  const open = openMonths ?? new Set([params.get("mes")].filter(Boolean) as string[]);
 
   function update(changes: Record<string, string | null>) {
     setParams(
@@ -60,7 +62,7 @@ export function Car() {
     setOpenMonths(new Set(keys));
     const latest = [...keys].sort().at(-1) ?? null;
     setFocusMonth(latest);
-    update({ aba: null, tipo: null, mes: latest });
+    update({ aba: "linha", tipo: null, mes: latest });
     if (!latest) tabsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
@@ -175,7 +177,7 @@ export function Car() {
                 role="tab"
                 type="button"
                 aria-selected={tab === t.id}
-                onClick={() => update({ aba: t.id === "linha" ? null : t.id, tipo: null, mes: null })}
+                onClick={() => update({ aba: t.id === "videos" ? null : t.id, tipo: null, mes: null })}
                 className={`-mb-px shrink-0 border-b-2 px-2.5 py-2.5 text-[15px] font-medium transition sm:px-4 sm:text-base ${
                   tab === t.id ? "border-brass-500 text-ink" : "border-transparent text-stone-500 hover:text-ink"
                 }`}
