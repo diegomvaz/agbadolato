@@ -72,7 +72,7 @@ class LaneSpec:
 
 # mídia usa a GPU (um job por vez); IA só chama a API, então roda em paralelo à mídia
 MEDIA_LANE = LaneSpec(1, "mídia", (JobType.sync, JobType.download, JobType.transcribe), by_video_date=False)
-AI_LANE = LaneSpec(2, "IA", (JobType.analyze,), by_video_date=True)
+AI_LANE = LaneSpec(2, "IA", (JobType.analyze, JobType.summarize), by_video_date=True)
 LANES = (MEDIA_LANE, AI_LANE)
 
 
@@ -100,8 +100,9 @@ class Lane:
         with new_session() as s:
             stmt = select(Job).where(Job.status == JobStatus.queued, Job.type.in_(self.spec.types))
             if self.spec.by_video_date:
-                # do vídeo mais antigo ao mais novo: reduz propostas duplicadas de carro novo
-                stmt = stmt.join(Video, Video.id == Job.video_id).order_by(
+                # do vídeo mais antigo ao mais novo: reduz propostas duplicadas de carro novo.
+                # Jobs sem vídeo (resumos) vão por último, depois das análises na fila.
+                stmt = stmt.outerjoin(Video, Video.id == Job.video_id).order_by(
                     Video.published_at.nulls_last(), Job.created_at, Job.id
                 )
             else:

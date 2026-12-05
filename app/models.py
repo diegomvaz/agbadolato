@@ -31,6 +31,7 @@ class JobType(StrEnum):
     download = "download"
     transcribe = "transcribe"
     analyze = "analyze"  # fase 2
+    summarize = "summarize"  # resumos dos carros desatualizados (sem vídeo)
 
 
 class JobStatus(StrEnum):
@@ -177,6 +178,24 @@ class CarPhoto(SQLModel, table=True):
     content: bytes
     mime: str = "image/jpeg"
     source: str | None = None  # de onde veio, ex.: "frames/<youtube_id>_<t>.jpg"
+    updated_at: NaiveDatetime = Field(default_factory=now)
+
+
+class CarSummary(SQLModel, table=True):
+    """Resumo do carro (crônica curta), gerado pelo Claude a partir das atualizações aprovadas (summarizer)."""
+
+    car_id: int = Field(foreign_key="car.id", primary_key=True)
+    text: str
+    source_hash: str | None = None  # hash da ficha + atualizações usadas; diferente do atual = desatualizado
+    events: int = 0  # nº de atualizações quando foi gerado (ou editado)
+    last_event_date: date | None = None  # data da atualização mais recente que ele cobre
+    edited: bool = False  # escrito ou editado à mão: a geração em lote não sobrescreve
+    model: str | None = None
+    prompt_version: str | None = None
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float = 0.0
+    generated_at: NaiveDatetime = Field(default_factory=now)
     updated_at: NaiveDatetime = Field(default_factory=now)
 
 

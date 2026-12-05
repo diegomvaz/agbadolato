@@ -14,7 +14,7 @@ from sqlmodel import Session, func, select
 from app import labels, schemas
 from app.config import get_settings
 from app.db import get_session
-from app.models import Car, CarAlias, CarEvent, CarPhoto, CarStatus, EventType, Person, Video, Warehouse
+from app.models import Car, CarAlias, CarEvent, CarPhoto, CarStatus, CarSummary, EventType, Person, Video, Warehouse
 from app.services import catalog_views as views
 
 router = APIRouter(prefix="/api", tags=["catálogo"])
@@ -57,6 +57,14 @@ def _card(r: views.CarRow) -> schemas.CarCard:
         events=r.events,
         last_date=r.last_date,
         image=r.photo,  # só a foto escolhida; sem ela, o frontend mostra uma ilustração
+    )
+
+
+def _summary(summary: CarSummary | None) -> schemas.CarSummaryOut | None:
+    if summary is None or not summary.text.strip():
+        return None
+    return schemas.CarSummaryOut(
+        text=summary.text, ai=not summary.edited, events=summary.events, last_date=summary.last_event_date
     )
 
 
@@ -141,6 +149,7 @@ def car(session: SessionDep, car_id: int):
         state_as_of=c.state_as_of,
         has_photo=session.get(CarPhoto, c.id) is not None,
         aliases=[a.alias for a in session.exec(select(CarAlias).where(CarAlias.car_id == c.id).order_by(CarAlias.alias))],
+        summary=_summary(session.get(CarSummary, c.id)),
         timeline=timeline,
         videos=[schemas.CarVideo(video=_video(v), events=n) for v, n in views.car_videos(items)],
     )

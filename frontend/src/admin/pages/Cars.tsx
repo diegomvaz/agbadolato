@@ -4,9 +4,10 @@ import { useMeta, type CarCard as Car, type CarStatus } from "../../api";
 import { CarCard, CarGridSkeleton } from "../../components/CarCard";
 import { CarImage, StatusBadge } from "../../components/ui";
 import { STATUS, formatDate, useTitle } from "../../format";
-import { useAdminCars, type CarFilters } from "../api";
+import { api, useAdminCars, useSummaries, type CarFilters } from "../api";
+import { useAction } from "../feedback";
 import { ErrorState } from "../components/States";
-import { AdminHeader, Card, Empty, Field, buttonClass, inputClass } from "../components/ui";
+import { AdminHeader, Button, Card, Empty, Field, buttonClass, inputClass } from "../components/ui";
 
 type SortKey = "name" | "year" | "status" | "warehouse" | "events" | "last_date";
 
@@ -21,6 +22,7 @@ export function Cars() {
     year: sp.get("year") ?? "",
   };
   const view = sp.get("view") === "table" ? "table" : "gallery";
+  const onlyStale = sp.get("resumo") === "pendente";
   // lê a URL atual (e não a da última renderização): a busca com atraso não desfaz outro filtro
   const set = (patch: Record<string, string>) =>
     setSp(
@@ -42,7 +44,10 @@ export function Cars() {
   }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { data: meta } = useMeta();
-  const { data: cars, error, refetch, isFetching } = useAdminCars(filters);
+  const { data: allCars, error, refetch, isFetching } = useAdminCars(filters);
+  const { data: summaries } = useSummaries();
+  const staleIds = useMemo(() => new Set(summaries?.stale_ids ?? []), [summaries]);
+  const cars = onlyStale && allCars ? allCars.filter((c) => staleIds.has(c.id)) : allCars;
 
   return (
     <div>
@@ -75,6 +80,8 @@ export function Cars() {
             ))}
         </div>
       )}
+
+      <SummariesBanner onlyStale={onlyStale} onToggle={() => set({ resumo: onlyStale ? "" : "pendente" })} />
 
       <Card className="mb-4 flex flex-wrap items-end gap-4 p-4">
         <Field label="Buscar" className="w-64">
@@ -132,13 +139,56 @@ export function Cars() {
           ))}
         </div>
       ) : (
-        <CarsTable cars={cars} />
+        <CarsTable cars={cars} staleIds={staleIds} />
       )}
     </div>
   );
 }
 
-function CarsTable({ cars }: { cars: Car[] }) {
+/** Resumos que faltam ou estão desatualizados, com o botão que põe a geração em lote na fila (pista de IA). */
+function SummariesBanner({ onlyStale, onToggle }: { onlyStale: boolean; onToggle: () => void }) {
+  const { data } = useSummaries();
+  const generate = useAction(() => api.post("/summaries/generate"), { invalidate: [["admin", "summaries"]] });
+  if (!data || (!data.pending && !data.edited_stale && !data.job)) return null;
+  const job = data.job;
+  return (
+    <Card className="mb-4 flex flex-wrap items-center gap-3 border-l-4 border-violet-400 p-3 text-sm">
+      <span className="text-violet-700">✦</span>
+      {job ? (
+        <span className="text-stone-700">
+          {job.status === "running" ? `Gerando resumos: ${job.message ?? "começando…"}` : "Geração dos resumos na fila (pista de IA)."}
+        </span>
+      ) : (
+        <span className="text-stone-700">
+          {data.pending > 0 && (
+            <>
+              <strong>{data.pending}</strong> {data.pending === 1 ? "resumo falta ou está desatualizado" : "resumos faltam ou estão desatualizados"}
+              {data.missing > 0 && ` (${data.missing} sem resumo)`} · estimativa US$ {data.estimated_cost_usd.toFixed(2)}
+            </>
+          )}
+          {data.edited_stale > 0 && (
+            <span className="text-stone-500">
+              {data.pending > 0 ? " · " : ""}
+              {data.edited_stale} editado(s) à mão desatualizado(s), que ficam como estão
+            </span>
+          )}
+        </span>
+      )}
+      <span className="ml-auto flex gap-2">
+        <Button size="sm" variant="ghost" onClick={onToggle}>
+          {onlyStale ? "Mostrar todos" : "Ver quais"}
+        </Button>
+        {!job && data.pending > 0 && (
+          <Button size="sm" variant="primary" busy={generate.pending} onClick={() => generate.run()}>
+            Atualizar resumos
+          </Button>
+        )}
+      </span>
+    </Card>
+  );
+}
+
+function CarsTable({ cars, staleIds }: { cars: Car[]; staleIds: Set<number> }) {
   const navigate = useNavigate();
   const [sort, setSort] = useState<{ key: SortKey; asc: boolean }>({ key: "name", asc: true });
   const statusOrder = Object.keys(STATUS) as CarStatus[];
@@ -184,6 +234,7 @@ function CarsTable({ cars }: { cars: Car[] }) {
             {th("warehouse", "Local")}
             {th("events", "Eventos")}
             {th("last_date", "Última atualização")}
+            <th className="p-3">Resumo</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-stone-100">
@@ -203,6 +254,7 @@ function CarsTable({ cars }: { cars: Car[] }) {
               <td className="p-3">{c.warehouse?.name ?? "—"}</td>
               <td className="p-3">{c.events}</td>
               <td className="whitespace-nowrap p-3">{formatDate(c.last_date)}</td>
+              <td className="p-3">{staleIds.has(c.id) ? <span className="text-xs text-amber-700">desatualizado</span> : <span className="text-xs text-stone-400">em dia</span>}</td>
             </tr>
           ))}
         </tbody>

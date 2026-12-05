@@ -296,11 +296,41 @@ class AliasOut(BaseModel):
     alias: str
 
 
+class AdminSummary(BaseModel):
+    """O resumo do carro como o admin vê: texto e se está em dia com a ficha e as atualizações."""
+
+    text: str | None  # None = ainda não gerado
+    edited: bool  # escrito ou editado à mão (não entra na geração em lote)
+    stale: bool  # falta ou está desatualizado
+    events: int  # atualizações cobertas pelo texto
+    current_events: int  # atualizações que o carro tem hoje
+    model: str | None
+    cost_usd: float
+    generated_at: datetime | None
+    updated_at: datetime | None
+
+
 class AdminCar(BaseModel):
     car: schemas.CarDetail
     image: str | None  # foto escolhida ou, sem ela, a miniatura do vídeo mais recente
     cover_photo: str | None
     alias_items: list[AliasOut]
+    summary: AdminSummary
+
+
+class SummariesStatus(BaseModel):
+    """Resumos pendentes, para o aviso na lista de carros."""
+
+    pending: int  # faltam ou estão desatualizados, e entram na geração em lote
+    missing: int  # dos pendentes, os que ainda não têm resumo
+    edited_stale: int  # editados à mão que ficaram desatualizados (não entram no lote)
+    stale_ids: list[int]  # todos os desatualizados, inclusive os editados
+    estimated_cost_usd: float
+    job: JobOut | None  # geração em lote na fila ou rodando
+
+
+class SummaryIn(BaseModel):
+    text: str
 
 
 class CarFields(BaseModel):

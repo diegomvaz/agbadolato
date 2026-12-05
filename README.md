@@ -29,6 +29,7 @@ funcionários e galpões. Cada vídeo traz atualizações de vários carros. Est
   - [x] Galeria, tabela e ficha do carro com linha do tempo
   - [x] Galpões e funcionários
   - [x] Foto principal a partir de frames do vídeo
+  - [x] Resumo de cada carro escrito pelo Claude
 
 ## Stack
 
@@ -136,6 +137,10 @@ use **Analisar selecionados**, que mostra a estimativa de custo antes. Acompanhe
 
 As sugestões do Claude só entram no catálogo depois de aprovadas na tela **Revisão**, um vídeo por vez.
 
+Cada carro tem também um **resumo** (uma crônica curta escrita pelo Claude a partir das atualizações aprovadas), que
+aparece no site com o selo "gerado por IA". Depois de revisar vídeos, a tela **Carros** mostra quantos resumos ficaram
+desatualizados e o botão **Atualizar resumos**; na página de cada carro dá para gerar de novo ou editar o texto à mão.
+
 ### CLI (sem a fila, para depuração)
 
 ```bash
@@ -144,6 +149,7 @@ uv run python -m app.cli download <youtube_id> [--force]
 uv run python -m app.cli transcribe <youtube_id> [--force]
 uv run python -m app.cli analyze <youtube_id> [--force]      # chama a API do Claude
 uv run python -m app.cli apply-corrections                    # reaplica corrections.txt às transcrições
+uv run python -m app.cli summarize [--car <id>] [--dry-run]   # gera os resumos dos carros que faltam ou estão desatualizados
 uv run python -m app.cli merge-warehouses <fica> <some>...     # une locais duplicados
 uv run python -m app.cli release-media                        # guarda os frames e apaga vídeo/áudio dos já revisados
 ```

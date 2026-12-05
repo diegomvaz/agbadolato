@@ -14,7 +14,7 @@ export type VideoStatus =
   | "analyzed"
   | "reviewed"
   | "error";
-export type JobType = "sync" | "download" | "transcribe" | "analyze";
+export type JobType = "sync" | "download" | "transcribe" | "analyze" | "summarize";
 export type JobStatus = "queued" | "running" | "done" | "failed" | "canceled";
 export type SuggestionKind = "new_car" | "car_update" | "alias" | "event" | "new_warehouse" | "new_person";
 export type SuggestionState = "pending" | "approved" | "rejected" | "superseded";
@@ -212,6 +212,28 @@ export interface AdminCar {
   image: string | null;
   cover_photo: string | null;
   alias_items: { id: number; alias: string }[];
+  summary: AdminSummary;
+}
+
+export interface AdminSummary {
+  text: string | null; // null = ainda não gerado
+  edited: boolean; // escrito ou editado à mão (não entra na geração em lote)
+  stale: boolean; // falta ou está desatualizado
+  events: number; // atualizações cobertas pelo texto
+  current_events: number;
+  model: string | null;
+  cost_usd: number;
+  generated_at: string | null;
+  updated_at: string | null;
+}
+
+export interface SummariesStatus {
+  pending: number; // faltam ou estão desatualizados e entram na geração em lote
+  missing: number;
+  edited_stale: number; // editados à mão desatualizados (ficam como estão)
+  stale_ids: number[];
+  estimated_cost_usd: number;
+  job: Job | null;
 }
 
 export type CarFields = Partial<Record<CarFieldKey | "chassis" | "notes", string | number | null>>;
@@ -349,6 +371,15 @@ export const useAdminCars = (f: CarFilters) =>
 
 export const useAdminCar = (id: number) =>
   useQuery({ queryKey: ["admin", "car", id], queryFn: () => api.get<AdminCar>(`/cars/${id}`), staleTime: 0 });
+
+/** Resumos pendentes; enquanto a geração em lote estiver na fila ou rodando, recarrega a cada 3 s. */
+export const useSummaries = () =>
+  useQuery({
+    queryKey: ["admin", "summaries"],
+    queryFn: () => api.get<SummariesStatus>("/summaries"),
+    staleTime: 0,
+    refetchInterval: (q) => (q.state.data?.job ? 3000 : false),
+  });
 
 export const useFrames = (id: number, enabled: boolean) =>
   useQuery({ queryKey: ["admin", "frames", id], queryFn: () => api.get<FrameGroup[]>(`/cars/${id}/frames`), enabled });

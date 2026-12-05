@@ -21,6 +21,7 @@ from app.models import (
     CarEventPerson,
     CarPhoto,
     CarStatus,
+    CarSummary,
     EventType,
     Person,
     Suggestion,
@@ -635,6 +636,10 @@ def merge_cars(session: Session, keep: Car, remove: Car) -> None:
             )
             keep.cover_photo = remove.cover_photo
         session.delete(removed_photo)
+    # o resumo do carro removido sai; o do que fica fica desatualizado sozinho (ganhou eventos)
+    removed_summary = session.get(CarSummary, remove.id)
+    if removed_summary is not None:
+        session.delete(removed_summary)
     keep_aliases = {normalize(a.alias) for a in session.exec(select(CarAlias).where(CarAlias.car_id == keep.id))}
     for a in session.exec(select(CarAlias).where(CarAlias.car_id == remove.id)).all():
         if normalize(a.alias) in keep_aliases:

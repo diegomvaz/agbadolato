@@ -7,7 +7,7 @@ import { JourneyRow, PeopleList, TypeBreakdown } from "../components/car/Insight
 import { MonthsTab, TypesTab, VideosTab } from "../components/car/Tabs";
 import { CarImage, PlaceBadge, QueryState, StatusBadge } from "../components/ui";
 import { activityBuckets, journey, monthGroups, peopleCounts, typeCounts, videoGroups } from "../carStats";
-import { useTitle } from "../format";
+import { formatMonth, plural, useTitle } from "../format";
 
 const FIELDS = [
   ["make", "Marca"],
@@ -131,6 +131,24 @@ export function Car() {
       </section>
 
       <div className="container-page relative -mt-6">{fichaCard}</div>
+
+      {c.summary && (
+        <section className="container-page mt-6">
+          <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-stone-200 sm:p-8">
+            <h2 className="text-2xl font-semibold">A história</h2>
+            <div className="mt-4 max-w-3xl space-y-4 text-[17px] leading-relaxed text-stone-800">
+              {c.summary.text.split(/\n\s*\n/).map((p, i) => (
+                <p key={i}>{p.trim()}</p>
+              ))}
+            </div>
+            <p className="mt-5 border-t border-stone-100 pt-3 text-xs text-stone-500">
+              {c.summary.ai ? "✦ Resumo gerado por IA" : "Resumo"}
+              {c.summary.events > 0 && ` a partir de ${plural(c.summary.events, "atualização", "atualizações")}`}
+              {c.summary.last_date && `, até ${formatMonth(c.summary.last_date)}`}. Os detalhes e os vídeos estão na linha do tempo abaixo.
+            </p>
+          </div>
+        </section>
+      )}
 
       {events.length > 0 && (
         <section className="container-page mt-10 grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">

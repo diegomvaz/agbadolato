@@ -149,6 +149,39 @@ def _print_analysis(session, video: Video) -> None:
     )
 
 
+@cli.command()
+def summarize(
+    car: list[int] = typer.Option(None, "--car", help="Só este carro (pode repetir); gera mesmo se estiver em dia"),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Só mostra quantos resumos faltam ou estão desatualizados"),
+) -> None:
+    """Gera com o Claude os resumos dos carros que faltam ou estão desatualizados (menos os editados à mão)."""
+    from app.services import summarizer
+
+    init_db()
+    with new_session() as session:
+        if car:
+            for car_id in car:
+                try:
+                    summary = summarizer.generate_car(session, car_id)
+                except Exception as e:
+                    typer.secho(f"carro #{car_id}: {jobs.friendly_error(e)}", fg=typer.colors.RED, err=True)
+                    continue
+                typer.echo(f"\n# carro #{car_id} (US$ {summary.cost_usd:.4f})\n\n{summary.text}\n")
+            return
+        states = summarizer.summary_states(session).values()
+        pending = [st for st in states if st.needs_generation]
+        edited = sum(1 for st in states if st.stale and not st.needs_generation)
+        typer.echo(
+            f"{len(pending)} resumo(s) a gerar ({sum(1 for st in pending if st.summary is None)} sem resumo); "
+            f"{edited} editado(s) à mão desatualizado(s), que ficam como estão."
+        )
+        if dry_run or not pending:
+            return
+        result = summarizer.generate_stale(session, on_progress=_printer)
+    print()
+    typer.secho(result.summary(), fg=typer.colors.YELLOW if result.failed else typer.colors.GREEN)
+
+
 @cli.command("apply-corrections")
 def apply_corrections_cmd(
     youtube_id: str | None = typer.Option(None, "--youtube-id", help="Só este vídeo"),

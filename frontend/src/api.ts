@@ -81,6 +81,14 @@ export interface TimelineEvent {
   car_image: string | null;
 }
 
+/** Resumo do carro (crônica curta), com parágrafos separados por uma linha em branco. */
+export interface CarSummary {
+  text: string;
+  ai: boolean; // gerado pelo Claude (false = escrito ou editado à mão)
+  events: number;
+  last_date: string | null;
+}
+
 export interface CarDetail extends CarCard {
   plate: string | null;
   chassis: string | null;
@@ -88,6 +96,7 @@ export interface CarDetail extends CarCard {
   state_as_of: string | null;
   has_photo: boolean;
   aliases: string[];
+  summary: CarSummary | null;
   timeline: TimelineEvent[];
   videos: { video: VideoRef; events: number }[];
 }

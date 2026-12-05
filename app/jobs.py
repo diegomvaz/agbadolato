@@ -8,7 +8,7 @@ from sqlmodel import Session, select
 
 from app.config import get_settings
 from app.models import ACTIVE_JOB_STATUSES, Analysis, Job, JobStatus, JobType, Transcript, Video, VideoStatus, now
-from app.services import CancelFn, JobCanceled, ProgressFn, downloader, extractor, transcriber, youtube
+from app.services import CancelFn, JobCanceled, ProgressFn, downloader, extractor, summarizer, transcriber, youtube
 from app.services.claude import MissingApiKey
 
 # ordem do pipeline: um passo pulado (arquivo já existia) nunca faz o vídeo voltar de status
@@ -214,6 +214,8 @@ def run_step(
     """Executa um passo atualizando o status do vídeo. Devolve um resumo para o job."""
     if job_type == JobType.sync:
         return youtube.sync_channel(session, on_progress).summary()
+    if job_type == JobType.summarize:
+        return summarizer.generate_stale(session, None, on_progress, should_cancel).summary()
     if video is None:
         raise ValueError(f"O job '{job_type}' exige um vídeo.")
     if job_type not in STATUS_DURING:

@@ -24,6 +24,7 @@ export const JOB_TYPE: Record<JobType, string> = {
   download: "Download",
   transcribe: "Transcrição",
   analyze: "Análise",
+  summarize: "Resumos dos carros",
 };
 
 export const JOB_STATUS: Record<JobStatus, { label: string; chip: string }> = {

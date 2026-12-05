@@ -8,11 +8,11 @@ from fastapi.responses import FileResponse
 from sqlmodel import select
 
 from app import admin_schemas as s
-from app import schemas
-from app.models import Car, CarAlias, CarEvent, CarPhoto, Person, Warehouse, now
+from app import jobs, schemas
+from app.models import Car, CarAlias, CarEvent, CarPhoto, CarSummary, JobType, Person, Warehouse, now
 from app.routes import api as public_api
-from app.routes.admin.common import SessionDep, conflict, not_found, review_errors
-from app.services import catalog, frames
+from app.routes.admin.common import SessionDep, conflict, job_out, not_found, review_errors
+from app.services import catalog, frames, summarizer
 from app.services import catalog_views as views
 
 router = APIRouter(tags=["admin: catálogo"])
@@ -49,7 +49,78 @@ def car_detail(session: SessionDep, car_id: int):
         image=row.image,
         cover_photo=car.cover_photo,
         alias_items=[s.AliasOut(id=a.id, alias=a.alias) for a in aliases],
+        summary=_admin_summary(session, car.id, row.events),
     )
+
+
+# ---------- resumo do carro ----------
+
+
+def _admin_summary(session, car_id: int, current_events: int) -> s.AdminSummary:
+    state = summarizer.summary_states(session, {car_id}).get(car_id)
+    summary = state.summary if state else None
+    return s.AdminSummary(
+        text=summary.text if summary else None,
+        edited=bool(summary and summary.edited),
+        stale=bool(state and state.stale),
+        events=summary.events if summary else 0,
+        current_events=current_events,
+        model=summary.model if summary else None,
+        cost_usd=summary.cost_usd if summary else 0.0,
+        generated_at=summary.generated_at if summary else None,
+        updated_at=summary.updated_at if summary else None,
+    )
+
+
+DEFAULT_SUMMARY_COST = 0.023  # média medida nos testes (Opus, effort low, dez/2026)
+
+
+@router.get("/summaries", response_model=s.SummariesStatus)
+def summaries_status(session: SessionDep):
+    states = summarizer.summary_states(session).values()
+    pending = [st for st in states if st.needs_generation]
+    costs = [c for c in session.exec(select(CarSummary.cost_usd).where(CarSummary.cost_usd > 0))]
+    avg = sum(costs) / len(costs) if len(costs) >= 5 else DEFAULT_SUMMARY_COST
+    job = jobs.active_job(session, JobType.summarize, None)
+    return s.SummariesStatus(
+        pending=len(pending),
+        missing=sum(1 for st in pending if st.summary is None),
+        edited_stale=sum(1 for st in states if st.stale and not st.needs_generation),
+        stale_ids=[st.car_id for st in states if st.stale],
+        estimated_cost_usd=round(avg * len(pending), 2),
+        job=job_out(job) if job else None,
+    )
+
+
+@router.post("/summaries/generate", response_model=s.Message)
+def generate_summaries(session: SessionDep):
+    """Põe na fila (pista de IA) a geração dos resumos que faltam ou estão desatualizados."""
+    jobs.enqueue(session, JobType.summarize)
+    return s.Message(message="Geração dos resumos na fila. Acompanhe na tela Fila.")
+
+
+@router.post("/cars/{car_id}/summary/generate", response_model=s.Message)
+def generate_car_summary(session: SessionDep, car_id: int):
+    """Gera o resumo deste carro agora (uns 10 s), substituindo o atual, mesmo se editado à mão."""
+    _car_or_404(session, car_id)
+    try:
+        summary = summarizer.generate_car(session, car_id)
+    except ValueError as e:
+        raise conflict(str(e)) from e
+    except Exception as e:
+        raise conflict(jobs.friendly_error(e)) from e
+    return s.Message(message=f"Resumo gerado (US$ {summary.cost_usd:.3f}).")
+
+
+@router.post("/cars/{car_id}/summary", response_model=s.Message)
+def edit_car_summary(session: SessionDep, car_id: int, body: s.SummaryIn):
+    """Texto escrito à mão; vazio remove o resumo (ele volta a ser gerado no próximo lote)."""
+    _car_or_404(session, car_id)
+    if not body.text.strip():
+        summarizer.delete_summary(session, car_id)
+        return s.Message(message="Resumo removido.")
+    summarizer.save_edited(session, car_id, body.text)
+    return s.Message(message="Resumo salvo. Ele não será substituído pela geração em lote.")
 
 
 def _apply(car: Car, body: s.CarFields) -> None:

@@ -47,7 +47,7 @@ O status e o galpão de um carro são **derivados** (`catalog.recompute_car_stat
 | Transcrição | `faster-whisper` `large-v3-turbo` + `int8_float16` (GTX 1650, 4 GB), `device="cuda"`, `language="pt"`, VAD ligado, timestamps por palavra |
 | IA (Fase 2) | API do Claude (SDK `anthropic`), `claude-opus-5-5`, effort `medium` (~US$ 0,29 por vídeo de 30 min), saída estruturada (JSON schema), prompt caching |
 
-Jobs rodam em um **worker em background com fila**, com duas pistas de **um job por vez** cada: mídia (`sync`, `download`, `transcribe`, que usam a GPU única) e IA (`analyze`, que só chama a API).
+Jobs rodam em um **worker em background com fila**, com duas pistas de **um job por vez** cada: mídia (`sync`, `download`, `transcribe`, que usam a GPU única) e IA (`analyze` e `summarize`, que só chamam a API).
 
 ### Admin × público
 
@@ -94,9 +94,9 @@ agbadolato/
     db.py, models.py
     jobs.py             # enqueue / cancel / retry / pipeline / passos (run_step)
     services/           # paths, youtube, downloader, transcriber, checks, claude, extractor, catalog, catalog_views,
-                        # admin_views, review_views, frames
+                        # admin_views, review_views, frames, summarizer
     worker.py           # fila de jobs (processo separado, pistas de mídia e de IA)
-    cli.py              # Typer: init-db, doctor, sync, download, transcribe, analyze, apply-corrections, worker,
+    cli.py              # Typer: init-db, doctor, sync, download, transcribe, analyze, summarize, apply-corrections, worker,
                         #        merge-warehouses, release-media, migrate-to-postgres, backup, restore-backup,
                         #        create-readonly-user
   tests/                # pytest da API do admin (só rodam com TEST_DATABASE_URL, num banco de teste)
@@ -148,6 +148,7 @@ Status do vídeo: `discovered → selected → downloading → downloaded → tr
 - `CarEvent`: car_id, video_id, **event_date (data do vídeo)**, timestamp (s), tipo, descrição, **citação literal**, confiança, novo status/galpão; `CarEventPerson` liga pessoas aos eventos
 - `Analysis`: uma por execução do Claude (modelo, versão do prompt, tokens, custo)
 - `Suggestion`: cada item proposto pela IA aguardando revisão; um carro novo pendente existe só aqui (`pending:N`) até ser aprovado
+- `CarSummary`: o resumo do carro (uma crônica curta), escrito pelo Claude a partir dos eventos aprovados; detalhes em "Resumo do carro"
 - As tabelas do catálogo guardam **só o que foi aprovado**
 
 ### Glossário
@@ -173,6 +174,23 @@ Status do vídeo: `discovered → selected → downloading → downloaded → tr
 - `acquisition`: compra/chegada
 - `sale`: venda/saída
 - `note`: observação geral
+
+### Resumo do carro
+
+Cada carro tem um resumo (`CarSummary`, `services/summarizer.py`): uma crônica curta que conta a história do carro, com
+curiosidades e como ele está hoje. Aparece no site público abaixo da ficha, com o selo "gerado por IA".
+- **Sempre refeito do zero** com a ficha e todos os eventos aprovados, em ordem de data (os vídeos são revisados fora
+  de ordem, então remendar o resumo anterior contaria a história errada). Usa o `claude-opus-5-5`, effort `low`, ~US$ 0,01 por carro.
+- **Publicado direto**, sem fila de revisão: só usa dados que já foram aprovados.
+- **Desatualizado** = o hash da entrada (ficha + eventos) mudou desde a geração (`CarSummary.source_hash`). Nada precisa
+  marcar o resumo: aprovar um vídeo, mover ou apagar evento, mesclar carros ou editar a ficha já o deixa desatualizado.
+  O título do vídeo fica fora do hash (o sync o atualiza quando muda no YouTube). Um carro que ficou sem eventos
+  tem o resumo gerado removido no próximo lote.
+- **Sob demanda**: a lista de carros do admin mostra os pendentes e o botão "Atualizar resumos" (job `summarize`, na
+  pista de IA); a página do carro tem "Gerar de novo" e "Editar". Pela CLI: `summarize [--car N] [--dry-run]`.
+- **Editado à mão** (`edited`): fica travado, a geração em lote não o sobrescreve (só "Gerar de novo" no carro).
+- Mudou o prompt (`summarizer.SYSTEM_PROMPT`)? Aumente `PROMPT_VERSION`. Os resumos antigos não ficam desatualizados
+  sozinhos; para refazê-los, use `--car` ou apague-os.
 
 ## Convenções
 
@@ -220,4 +238,9 @@ por vídeo na tela Revisão e ajustar o prompt (`extractor.SYSTEM_PROMPT`, aumen
 - As DLLs do CUDA vêm dos pacotes `nvidia-cublas-cu12`/`nvidia-cudnn-cu12` e são registradas em `transcriber._add_cuda_dll_dirs()`.
 - No Windows, `DATABASE_URL` com `localhost` demora ~130 s para conectar (tenta IPv6 `::1` antes); use `127.0.0.1`.
 - Sem Alembic: `init_db()` (`create_all`) só cria tabelas novas. Uma coluna nova numa tabela existente exige `ALTER TABLE` à mão no PostgreSQL.
+  Um valor novo num enum (os enums são tipos nativos do PostgreSQL) é acrescentado pelo próprio `init_db()` (`db._add_enum_values`).
+- Tabela nova lida pelo app público: incluir em `migrate.PUBLIC_TABLES` e rodar `cli create-readonly-user` no banco de
+  produção, **antes** de publicar a API nova (sem o `GRANT`, a consulta falha e a página quebra).
+- O admin em `fastapi dev` recarrega a cada arquivo salvo e roda o `init_db()`: um modelo salvo pela metade pode criar
+  uma tabela incompleta no banco de produção.
 - `Suggestion.target_suggestion_id` pode apontar para ids maiores; por isso a migração desliga as FKs (`session_replication_role = replica`) e confere a integridade no fim.

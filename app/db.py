@@ -43,7 +43,36 @@ def init_db() -> None:
     if get_settings().public_mode:
         return  # o app público conecta com um usuário só de leitura
 
-    SQLModel.metadata.create_all(get_engine())
+    engine = get_engine()
+    SQLModel.metadata.create_all(engine)
+    if engine.dialect.name == "postgresql":
+        _add_enum_values(engine)
+
+
+def _add_enum_values(engine: Engine) -> None:
+    """No PostgreSQL, os enums são tipos nativos: um valor novo no código (ex.: JobType.summarize)
+    precisa de ALTER TYPE, que o create_all não faz."""
+    from sqlalchemy import Enum, text
+
+    wanted: dict[str, list[str]] = {}
+    for table in SQLModel.metadata.tables.values():
+        for column in table.columns:
+            if isinstance(column.type, Enum) and column.type.name:
+                wanted.setdefault(column.type.name, list(column.type.enums))
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text("SELECT t.typname, e.enumlabel FROM pg_type t JOIN pg_enum e ON e.enumtypid = t.oid")
+        ).all()
+        existing: dict[str, set[str]] = {}
+        for typname, label in rows:
+            existing.setdefault(typname, set()).add(label)
+        for name, values in wanted.items():
+            if name not in existing:
+                continue  # tipo criado agora pelo create_all, já com todos os valores
+            for value in values:
+                if value not in existing[name]:
+                    conn.execute(text(f"ALTER TYPE {name} ADD VALUE IF NOT EXISTS '{value}'"))
+        conn.commit()
 
 
 def new_session() -> Session:

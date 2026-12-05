@@ -31,6 +31,7 @@ PUBLIC_TABLES = tuple(
         models.CarEvent,
         models.CarEventPerson,
         models.CarPhoto,
+        models.CarSummary,
         models.Person,
         models.Warehouse,
         models.Video,

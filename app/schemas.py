@@ -84,6 +84,13 @@ class CarVideo(BaseModel):
     events: int
 
 
+class CarSummaryOut(BaseModel):
+    text: str  # parágrafos separados por uma linha em branco
+    ai: bool  # gerado pelo Claude (False = escrito ou editado à mão)
+    events: int  # nº de atualizações em que se baseia
+    last_date: date | None  # data da atualização mais recente que ele cobre
+
+
 class CarDetail(CarCard):
     plate: str | None
     chassis: str | None
@@ -91,6 +98,7 @@ class CarDetail(CarCard):
     state_as_of: date | None
     has_photo: bool
     aliases: list[str]
+    summary: CarSummaryOut | None
     timeline: list[TimelineEvent]
     videos: list[CarVideo]
 

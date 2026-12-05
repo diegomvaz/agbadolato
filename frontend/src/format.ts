@@ -33,6 +33,13 @@ export function formatDate(iso: string | null | undefined): string {
   return iso ? dateFmt.format(new Date(`${iso}T00:00:00Z`)) : "";
 }
 
+const monthFmt = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" });
+
+/** "2026-11-20" -> "novembro de 2026" */
+export function formatMonth(iso: string | null | undefined): string {
+  return iso ? monthFmt.format(new Date(`${iso}T00:00:00Z`)) : "";
+}
+
 /** 377 -> "6:17" */
 export function formatTime(seconds: number): string {
   const h = Math.floor(seconds / 3600);

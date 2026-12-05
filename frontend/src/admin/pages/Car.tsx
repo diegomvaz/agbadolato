@@ -21,7 +21,16 @@ export function Car() {
 }
 
 // tudo o que mostra este carro (ou a lista) precisa recarregar depois de uma edição
-const carKeys = (id: number) => [["admin", "car", id], ["admin", "cars"], ["car", id], ["cars"], ["meta"], ["warehouses"], ["warehouse"]];
+const carKeys = (id: number) => [
+  ["admin", "car", id],
+  ["admin", "cars"],
+  ["admin", "summaries"],
+  ["car", id],
+  ["cars"],
+  ["meta"],
+  ["warehouses"],
+  ["warehouse"],
+];
 
 function CarPage({ data }: { data: AdminCar }) {
   const { car } = data;
@@ -108,6 +117,8 @@ function CarPage({ data }: { data: AdminCar }) {
             {pickerOpen && <FramePicker carId={car.id} cover={data.cover_photo} />}
           </details>
 
+          <SummaryCard data={data} invalidate={invalidate} />
+
           <h2 className="mb-3 text-lg font-semibold">Linha do tempo</h2>
           <Timeline
             events={car.timeline}
@@ -171,6 +182,94 @@ interface Moving {
   kind: "event" | "alias";
   id: number;
   label: string;
+}
+
+/** Resumo do carro: o texto do site público, se está em dia, e as ações (gerar de novo, editar). */
+function SummaryCard({ data, invalidate }: { data: AdminCar; invalidate: unknown[][] }) {
+  const { summary } = data;
+  const id = data.car.id;
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState("");
+  const generate = useAction(() => api.post(`/cars/${id}/summary/generate`), {
+    invalidate,
+    confirm: summary.edited ? { text: "Gerar um resumo novo? O texto editado à mão será substituído.", confirmLabel: "Gerar" } : undefined,
+  });
+  const save = useAction((t: string) => api.post(`/cars/${id}/summary`, { text: t }), { invalidate, onSuccess: () => setEditing(false) });
+  const newEvents = summary.current_events - summary.events;
+
+  return (
+    <Card className="mb-6 p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-lg font-semibold">Resumo</h2>
+        {summary.text && (
+          <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${summary.edited ? "bg-sky-50 text-sky-800" : "bg-violet-50 text-violet-800"}`}>
+            {summary.edited ? "editado à mão" : "✦ gerado por IA"}
+          </span>
+        )}
+        {summary.stale && (
+          <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-200">
+            {!summary.text ? "ainda não gerado" : newEvents > 0 ? `desatualizado: ${plural(newEvents, "atualização nova", "atualizações novas")}` : "desatualizado"}
+          </span>
+        )}
+        <span className="ml-auto flex gap-2">
+          {!editing && summary.text && (
+            <Button
+              size="sm"
+              onClick={() => {
+                setText(summary.text ?? "");
+                setEditing(true);
+              }}
+            >
+              Editar
+            </Button>
+          )}
+          {!editing && (
+            <Button size="sm" variant={summary.stale ? "primary" : "secondary"} busy={generate.pending} onClick={() => generate.run()} disabled={!summary.current_events}>
+              {summary.text ? "Gerar de novo" : "Gerar resumo"}
+            </Button>
+          )}
+        </span>
+      </div>
+
+      {editing ? (
+        <div className="mt-3 space-y-2">
+          <textarea className={`${inputClass} min-h-60 text-[15px] leading-relaxed`} value={text} onChange={(e) => setText(e.target.value)} />
+          <p className="text-xs text-stone-500">
+            Separe os parágrafos com uma linha em branco. O texto editado não é substituído pela geração em lote; deixe vazio para remover o resumo.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button size="sm" onClick={() => setEditing(false)}>
+              Cancelar
+            </Button>
+            <Button size="sm" variant="primary" busy={save.pending} onClick={() => save.run(text)}>
+              Salvar resumo
+            </Button>
+          </div>
+        </div>
+      ) : summary.text ? (
+        <div className="mt-3 space-y-3 text-[15px] leading-relaxed text-stone-800">
+          {summary.text.split(/\n\s*\n/).map((p, i) => (
+            <p key={i}>{p.trim()}</p>
+          ))}
+        </div>
+      ) : (
+        <p className="mt-2 text-sm text-stone-500">
+          {summary.current_events
+            ? "Este carro ainda não tem resumo. Gere aqui (uns 10 s) ou pela lista de carros, junto com os outros."
+            : "O resumo é escrito a partir das atualizações, e este carro ainda não tem nenhuma."}
+        </p>
+      )}
+
+      {summary.text && !editing && (
+        <p className="mt-3 text-xs text-stone-400">
+          Cobre {plural(summary.events, "atualização", "atualizações")}
+          {summary.updated_at && ` · ${summary.edited ? "editado" : "gerado"} em ${formatDate(summary.updated_at.slice(0, 10))}`}
+          {!summary.edited && summary.cost_usd > 0 && ` · US$ ${summary.cost_usd.toFixed(3)}`}
+          {summary.edited && summary.stale && " · editado à mão: não entra na geração em lote"}
+        </p>
+      )}
+    </Card>
+  );
 }
 
 function FramePicker({ carId, cover }: { carId: number; cover: string | null }) {

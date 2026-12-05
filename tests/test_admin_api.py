@@ -382,3 +382,123 @@ def test_review_mentions_resolve_car_codes(client, session):
     assert m[f"car:{other.id}"]["name"] == "Simca Alvorada fase 2" and m[f"car:{other.id}"]["kind"] == "car"
     assert m[f"pending:{new_car.id}"]["kind"] == "pending" and "Dart" in m[f"pending:{new_car.id}"]["name"]
     assert "car:999999999" not in m
+
+
+def test_car_summary_lifecycle(client, session, monkeypatch):
+    """Resumo: gerado (Claude simulado), desatualizado quando os eventos mudam, editado à mão, removido, mesclado."""
+    from app.services import summarizer
+
+    calls = []
+
+    def fake_claude(car_input, model=None):
+        calls.append(car_input.car_id)
+        return summarizer.SummaryResult(f"Crônica {len(calls)}.\n\nSegundo parágrafo.", "teste", 100, 50, 0.01, 0.1)
+
+    monkeypatch.setattr(summarizer, "call_claude", fake_claude)
+    v = _analyzed_video(session)
+    client.post(f"/api/admin/review/{v.youtube_id}/approve")
+    session.expire_all()
+    car_id = session.exec(
+        select(Suggestion.result_id).where(Suggestion.video_id == v.id, Suggestion.kind == SuggestionKind.new_car)
+    ).one()
+
+    # carro novo: sem resumo, aparece como pendente e o público não mostra nada
+    s = client.get(f"/api/admin/cars/{car_id}").json()["summary"]
+    assert (s["text"], s["stale"], s["current_events"]) == (None, True, 2)
+    assert car_id in client.get("/api/admin/summaries").json()["stale_ids"]
+    assert client.get(f"/api/cars/{car_id}").json()["summary"] is None
+
+    # gerar só este carro (o lote do banco de teste pode ter outros carros)
+    assert client.post(f"/api/admin/cars/{car_id}/summary/generate").status_code == 200
+    s = client.get(f"/api/admin/cars/{car_id}").json()["summary"]
+    assert (s["stale"], s["edited"], s["events"]) == (False, False, 2)
+    pub = client.get(f"/api/cars/{car_id}").json()["summary"]
+    assert pub["ai"] is True and pub["text"].startswith("Crônica") and pub["last_date"] == "2026-01-15"
+
+    # remover um evento deixa o resumo desatualizado; o lote gera de novo
+    first_id = session.exec(select(CarEvent.id).where(CarEvent.car_id == car_id).order_by(CarEvent.timestamp_s)).first()
+    client.delete(f"/api/admin/events/{first_id}")
+    assert client.get(f"/api/admin/cars/{car_id}").json()["summary"]["stale"] is True
+    summarizer.generate_stale(session, {car_id})
+    s = client.get(f"/api/admin/cars/{car_id}").json()["summary"]
+    assert (s["stale"], s["events"]) == (False, 1)
+
+    # editado à mão: o público mostra sem o selo de IA, e o lote não sobrescreve mesmo desatualizado
+    assert client.post(f"/api/admin/cars/{car_id}/summary", json={"text": "  Texto meu.  "}).status_code == 200
+    assert client.get(f"/api/cars/{car_id}").json()["summary"] == {"text": "Texto meu.", "ai": False, "events": 1, "last_date": "2026-01-15"}
+    client.post(f"/api/admin/cars/{car_id}", json={"nickname": "Apelido novo"})  # muda a ficha
+    s = client.get(f"/api/admin/cars/{car_id}").json()["summary"]
+    assert (s["stale"], s["edited"]) == (True, True)
+    n = len(calls)
+    assert summarizer.generate_stale(session, {car_id}).generated == 0 and len(calls) == n
+    assert car_id in client.get("/api/admin/summaries").json()["stale_ids"]
+
+    # texto vazio remove; carro sem eventos não tem o que resumir
+    assert client.post(f"/api/admin/cars/{car_id}/summary", json={"text": " "}).status_code == 200
+    assert client.get(f"/api/admin/cars/{car_id}").json()["summary"]["text"] is None
+    empty = client.post("/api/admin/cars", json={"make": "Willys", "model": "Rural"}).json()["id"]
+    assert client.post(f"/api/admin/cars/{empty}/summary/generate").status_code == 409
+
+    # mesclar um carro com resumo apaga o resumo dele junto com a ficha
+    client.post(f"/api/admin/cars/{car_id}/summary/generate")
+    assert client.post(f"/api/admin/cars/{empty}/merge", json={"other_id": car_id}).status_code == 200
+    session.expire_all()
+    from app.models import CarSummary
+
+    assert session.get(CarSummary, car_id) is None
+    assert client.get(f"/api/admin/cars/{empty}").json()["summary"]["stale"] is True  # ganhou os eventos
+
+    # a geração em lote vira um job na pista de IA
+    assert client.post("/api/admin/summaries/generate").status_code == 200
+    job = session.exec(select(Job).where(Job.type == "summarize", Job.status == JobStatus.queued)).first()
+    assert job is not None
+    client.post(f"/api/admin/jobs/{job.id}/cancel")
+
+
+def test_car_summary_edge_cases(client, session, monkeypatch):
+    """Título do vídeo mudando não desatualiza; carro sem eventos perde o resumo; edição durante o lote vale."""
+    from app.models import CarSummary
+    from app.services import summarizer
+
+    monkeypatch.setattr(
+        summarizer, "call_claude", lambda car_input, model=None: summarizer.SummaryResult("Texto.", "teste", 1, 1, 0.0, 0.0)
+    )
+    v = _analyzed_video(session)
+    client.post(f"/api/admin/review/{v.youtube_id}/approve")
+    session.expire_all()
+    car_id = session.exec(
+        select(Suggestion.result_id).where(Suggestion.video_id == v.id, Suggestion.kind == SuggestionKind.new_car)
+    ).one()
+    client.post(f"/api/admin/cars/{car_id}/summary/generate")
+
+    # o sync mudou o título do vídeo no YouTube: o resumo continua em dia
+    video = session.get(Video, v.id)
+    video.title = "Título novo"
+    session.add(video)
+    session.commit()
+    assert client.get(f"/api/admin/cars/{car_id}").json()["summary"]["stale"] is False
+
+    # editado à mão enquanto o lote rodava: a edição vale (o lote não grava por cima)
+    other = client.post("/api/admin/cars", json={"make": "Ford", "model": "Galaxie"}).json()["id"]
+    client.post(f"/api/admin/cars/{car_id}", json={"color": "azul"})  # desatualiza
+    original = summarizer._save_batch
+
+    def edit_then_save(s, car_input, result):
+        client.post(f"/api/admin/cars/{car_input.car_id}/summary", json={"text": "Editado no meio."})
+        return original(s, car_input, result)
+
+    monkeypatch.setattr(summarizer, "_save_batch", edit_then_save)
+    assert summarizer.generate_stale(session, {car_id}).generated == 0
+    session.expire_all()
+    assert session.get(CarSummary, car_id).text == "Editado no meio."
+    monkeypatch.setattr(summarizer, "_save_batch", original)
+
+    # todas as atualizações foram para outro carro: o resumo gerado sai no próximo lote
+    client.post(f"/api/admin/cars/{car_id}/summary/generate")
+    for event_id in session.exec(select(CarEvent.id).where(CarEvent.car_id == car_id)).all():
+        client.post(f"/api/admin/events/{event_id}/move", json={"car_id": other})
+    assert car_id in client.get("/api/admin/summaries").json()["stale_ids"]
+    assert summarizer.generate_stale(session, {car_id, other}).removed == 1
+    session.expire_all()
+    assert session.get(CarSummary, car_id) is None
+    assert session.get(CarSummary, other) is not None  # o outro ganhou os eventos e o resumo
