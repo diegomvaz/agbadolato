@@ -330,6 +330,8 @@ O worker continua sendo **um processo**, agora com **duas threads**, cada uma ex
 
 ## 9. Telas e endpoints novos
 
+> Desenho original, com HTMX. Hoje as telas são React e os endpoints ficam em `/api/admin` (veja a seção 13.1).
+
 O `main.py` é dividido em routers: `app/routes/videos.py`, `jobs.py`, `review.py` e `catalog.py`. O menu passa a ter **Vídeos · Fila · Revisão (N) · Carros · Galpões · Pessoas**.
 
 | Método | Rota | Descrição |
@@ -361,6 +363,9 @@ uv run python -m app.cli apply-corrections [--youtube-id <id>]   # reaplica corr
 uv run python -m app.cli analyze <youtube_id> [--force]          # analisa e mostra sugestões e custo
 uv run python -m app.cli recompute-states                        # recalcula status/galpão de todos os carros
 ```
+
+> O `recompute-states` não foi implementado: o estado é recalculado a cada aprovação, edição, mesclagem ou exclusão.
+> Vieram depois o `merge-warehouses`, o `release-media`, o `migrate-to-postgres`, o `backup`, o `restore-backup` e o `create-readonly-user`.
 
 O `apply-corrections` reescreve `transcript.json`, `.txt` e `.srt` e os `TranscriptSegment`s com o `corrections.txt` atual, sem rodar o Whisper. Ele deve rodar **antes** da análise, porque as citações são comparadas com a transcrição.
 
@@ -408,3 +413,34 @@ O que mudou ou foi detalhado em relação ao texto acima durante a implementaç�
 - **Fotos:** os frames são extraídos **sob demanda**, quando a imagem é pedida, e ficam em cache em `<MEDIA_DIR>/cars/<id>/frames/`. Para cada evento, o app oferece três frames: no momento da citação e 2 s e 5 s depois. Sem foto escolhida, o carro usa a thumbnail do vídeo mais recente em que aparece. Na mesclagem, a foto do carro removido é copiada para a pasta do que fica.
 - **"Galpão" virou "local" (prompt `2026-10-30.2`).** O lugar onde um carro está varia muito: galpões, o sítio/museu da coleção (que tem galpões dentro), garagens e oficinas, próprias ou de terceiros. A tabela continua `Warehouse` no código, mas a interface mostra **Locais**. O prompt aceita qualquer lugar onde um carro da coleção esteja, e um galpão dentro do sítio/museu leva isso no nome ("Museu – galpão 2"). Só ficam de fora lugares citados sem nenhum carro lá.
 - **Testes sem tocar no catálogo real:** cada marco foi testado numa cópia do banco, feita com a API de backup do SQLite, para respeitar a regra 1. Os testes de API custaram uns US$ 1,15 no total.
+
+### 13.1 Mudanças posteriores (29/11 a 05/12/2026)
+
+Depois da Fase 2, a camada web, o banco e o tratamento da mídia mudaram. As seções 6.2, 7.4, 9 e 10 e as decisões
+"Rotas divididas" e "Fotos" acima descrevem o desenho original. O estado atual está no [CLAUDE.md](../CLAUDE.md):
+
+- **PostgreSQL e app público.** O banco passou a ser um PostgreSQL 17 na VPS (Coolify), acessado do PC pelo Tailscale.
+  O SQLite (`data/app.db`) ficou só como origem da migração (`cli migrate-to-postgres`). O catálogo também é publicado
+  num site somente leitura: o container `api` (`PUBLIC_MODE=true`, rotas `/api` em `routes/api.py`, usuário
+  `catalog_reader`) e o container `frontend` (React + nginx).
+- **Admin em React, no lugar do HTMX.** O Jinja2, o HTMX e as rotas `app/routes/{videos,queue,review,catalog}.py`
+  e `app/web.py` foram removidos. O admin é uma API JSON em `/api/admin` (`routes/admin/`: `videos`, `jobs`,
+  `review`, `catalog` e `backup`, com os modelos em `admin_schemas.py`). As telas ficam em `frontend/src/admin`,
+  compiladas com `npm run build:admin` e servidas pelo FastAPI. As URLs das telas são as mesmas de antes.
+  Os conflitos voltam como `409 {"detail": ...}`.
+- **Foto no banco.** A foto principal fica na tabela `CarPhoto` e é servida em `/api/cars/<id>/photo`, porque o app
+  público não tem os vídeos. Os caminhos de arquivos gravados no banco são relativos a `MEDIA_DIR`.
+- **Vídeo apagado após a revisão.** Os frames não são mais só sob demanda. Ao aprovar um vídeo,
+  `frames.release_video_media` extrai os frames de todos os eventos (0, +2 s e +5 s), grava-os em
+  `<MEDIA_DIR>/videos/<youtube_id>/frames/` e apaga `video.mp4` e `audio.m4a`. Se algum frame falhar, o vídeo
+  é mantido. O cache antigo em `<MEDIA_DIR>/cars/<id>/frames/` ainda é lido. Para os vídeos revisados antes
+  dessa mudança, use `cli release-media`.
+- **Locais duplicados.** `catalog.merge_warehouses` (pela página do local ou pelo `cli merge-warehouses`) passa
+  os carros, os eventos e as sugestões para o local que fica.
+- **Separar fichas.** `catalog.move_event` e `catalog.move_alias` passam um evento ou um alias para outro carro,
+  e o estado dos dois carros é recalculado.
+- **Vídeos exclusivos para membros.** `Video.members_only` é marcado pelo sync (`availability`) ou por um download
+  recusado. Esses vídeos não entram na fila sem `YTDLP_COOKIES_BROWSER`.
+- **Backup manual.** O backup diário em container foi substituído pelo menu Backup do admin (`cli backup` e
+  `cli restore-backup`), que grava um SQLite com todas as tabelas em `backups/`.
+- **Testes.** `tests/` testa a API do admin num PostgreSQL descartável (`TEST_DATABASE_URL`), nunca no banco do `.env`.

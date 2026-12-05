@@ -97,7 +97,7 @@ agbadolato/
                         # admin_views, review_views, frames
     worker.py           # fila de jobs (processo separado, pistas de mídia e de IA)
     cli.py              # Typer: init-db, doctor, sync, download, transcribe, analyze, apply-corrections, worker,
-                        #        release-media, migrate-to-postgres, backup, restore-backup,
+                        #        merge-warehouses, release-media, migrate-to-postgres, backup, restore-backup,
                         #        create-readonly-user
   tests/                # pytest da API do admin (só rodam com TEST_DATABASE_URL, num banco de teste)
   corrections.txt       # correções aplicadas às transcrições (Dato -> Dart…)
@@ -141,7 +141,7 @@ Status do vídeo: `discovered → selected → downloading → downloaded → tr
 
 **Fase 2** (detalhes em [docs/SPEC-FASE2.md](docs/SPEC-FASE2.md), seção 3)
 - `Car`: marca, modelo, versão, ano, cor, apelido, placa/chassi (se citados), foto principal; `status`, `warehouse_id` e `state_as_of` são **derivados** dos eventos
-- `CarPhoto`: a foto principal escolhida (JPEG no banco, servida em `/cars/<id>/photo`); `Car.cover_photo` guarda só de qual frame ela veio
+- `CarPhoto`: a foto principal escolhida (JPEG no banco, servida em `/api/cars/<id>/photo`); `Car.cover_photo` guarda só de qual frame ela veio
 - `CarAlias`: formas como o Alexandre se refere ao carro ("o Opala preto", "o Galaxie do vovô")
 - `Warehouse`: **local** onde o carro está — galpão, o sítio/museu da coleção (que tem galpões dentro), garagem, oficina própria ou de terceiros (na interface: "Locais")
 - `Person`: funcionário, mecânico, despachante…
@@ -204,6 +204,8 @@ Status do vídeo: `discovered → selected → downloading → downloaded → tr
 
 A Fase 1 está implementada conforme [docs/SPEC-FASE1.md](docs/SPEC-FASE1.md) (veja a seção "Decisões da implementação" no fim da spec).
 A Fase 2 está implementada conforme [docs/SPEC-FASE2.md](docs/SPEC-FASE2.md) (veja "Decisões da implementação" no fim da spec).
+As specs registram o desenho original. O que mudou depois (PostgreSQL, app público, admin em React, vídeo apagado após a revisão)
+está resumido na seção "Mudanças posteriores" de cada uma, e este arquivo descreve o estado atual.
 Próximo passo: rodar em volume (processar e revisar lotes de vídeos, do mais antigo ao mais novo), acompanhar o custo médio
 por vídeo na tela Revisão e ajustar o prompt (`extractor.SYSTEM_PROMPT`, aumentando `PROMPT_VERSION`) conforme os erros da revisão.
 

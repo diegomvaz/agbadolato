@@ -144,9 +144,25 @@ uv run python -m app.cli download <youtube_id> [--force]
 uv run python -m app.cli transcribe <youtube_id> [--force]
 uv run python -m app.cli analyze <youtube_id> [--force]      # chama a API do Claude
 uv run python -m app.cli apply-corrections                    # reaplica corrections.txt às transcrições
+uv run python -m app.cli merge-warehouses <fica> <some>...     # une locais duplicados
+uv run python -m app.cli release-media                        # guarda os frames e apaga vídeo/áudio dos já revisados
 ```
 
 Sem `--force`, um passo cujo arquivo já existe é pulado.
+
+Ao aprovar a revisão de um vídeo, os frames dos eventos são guardados e o `video.mp4` e o `audio.m4a` são apagados.
+Para transcrever de novo um vídeo revisado, é preciso baixá-lo outra vez.
+
+### Testes
+
+Os testes cobrem a API do admin e só rodam contra um PostgreSQL **descartável**. Eles são pulados se a URL for a do `.env`
+ou não for local:
+
+```bash
+docker run -d --rm --name agb-test -e POSTGRES_DB=agbadolato -e POSTGRES_USER=agbadolato \
+    -e POSTGRES_PASSWORD=teste -p 127.0.0.1:5433:5432 postgres:17
+TEST_DATABASE_URL=postgresql+psycopg://agbadolato:teste@127.0.0.1:5433/agbadolato uv run pytest
+```
 
 ## Aviso
 

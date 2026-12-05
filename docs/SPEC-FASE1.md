@@ -406,3 +406,15 @@ O que mudou em relação ao texto acima durante a implementação (29/10/2026):
 - **CUDA no Windows:** as DLLs vêm dos pacotes `nvidia-cublas-cu12` e `nvidia-cudnn-cu12` (via `uv sync`). O driver da NVIDIA precisa suportar CUDA 12.
 - **Datas:** horário local, sem fuso (`NaiveDatetime` no SQLModel).
 - **Cancelamento na transcrição:** é verificado a cada janela de ~30 s de áudio. Na CPU, isso pode levar uns 20 s para ter efeito.
+
+### 14.1 Mudanças posteriores
+
+Depois da Fase 1, o banco e a interface mudaram. As seções 4, 7, 8 e 11 descrevem o desenho original:
+
+- **Banco:** o SQLite em `DB_PATH` foi substituído pelo PostgreSQL de `DATABASE_URL`. Sem `DATABASE_URL`, o app ainda usa o SQLite.
+- **Interface:** o Jinja2, o HTMX e o `static/` foram substituídos por um painel em React (`frontend/src/admin`),
+  que usa a API JSON `/api/admin` (`app/routes/admin/`). As URLs das telas continuam as mesmas.
+- **Mídia:** o `video.mp4` e o `audio.m4a` são apagados quando a revisão do vídeo é aprovada (Fase 2). Para transcrever de novo, é preciso baixar o vídeo outra vez.
+- **Download:** os vídeos exclusivos para membros são marcados (`Video.members_only`), e o download tenta de novo quando a conexão com o YouTube falha.
+
+Veja o [CLAUDE.md](../CLAUDE.md) e a seção 13.1 da [SPEC-FASE2.md](SPEC-FASE2.md).
