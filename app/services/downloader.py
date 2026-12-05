@@ -3,6 +3,7 @@
 import json
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,32 @@ from app.services import CancelFn, JobCanceled, ProgressFn, paths
 from app.services.youtube import watch_url, ydl_options
 
 DOWNLOAD_SHARE = 0.9  # fração do progresso reservada ao download; o resto é a extração do áudio
+
+# Como biblioteca, o yt-dlp não tenta de novo quando a conexão falha (o padrão é 0; na linha de comando
+# é 10): uma pausa do servidor do YouTube derrubava o download inteiro. Blocos de 10 MB evitam que o
+# YouTube "trave" uma conexão longa, e cada nova tentativa retoma de onde parou.
+NETWORK_OPTIONS: dict[str, Any] = {
+    "retries": 10,
+    "fragment_retries": 10,
+    "file_access_retries": 10,  # o Windows (antivírus) às vezes segura o arquivo por um instante
+    "socket_timeout": 30,
+    "http_chunk_size": 10 * 1024 * 1024,
+    "retry_sleep_functions": {"http": lambda n: min(2**n, 30), "fragment": lambda n: min(2**n, 30)},
+}
+
+
+def _cleanup(directory: Path) -> None:
+    """Apaga o que sobrou de um download que falhou, sem esconder o erro original.
+
+    No Windows o yt-dlp (ou o antivírus) pode ainda estar com o .part aberto; tenta algumas vezes
+    e, se não der, deixa o arquivo (o próximo download o apaga antes de começar).
+    """
+    for attempt in range(5):
+        try:
+            paths.remove_media(directory)
+            return
+        except OSError:
+            time.sleep(0.5 * (attempt + 1))
 
 
 def _format_selector(height: int) -> str:
@@ -115,6 +142,7 @@ def download(
         progress_hooks=[hook],
         postprocessors=[{"key": "FFmpegVideoRemuxer", "preferedformat": "mp4"}],
         overwrites=True,
+        **NETWORK_OPTIONS,
     )
     try:
         with YoutubeDL(opts) as ydl:
@@ -126,10 +154,10 @@ def download(
             info = ydl.process_ie_result(info, download=True)
             metadata = ydl.sanitize_info(info)
     except DownloadCancelled as e:
-        paths.remove_media(directory)
+        _cleanup(directory)
         raise JobCanceled() from e
     except BaseException:
-        paths.remove_media(directory)
+        _cleanup(directory)
         raise
 
     if not video.exists():
