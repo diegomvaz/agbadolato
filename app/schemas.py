@@ -33,6 +33,7 @@ class Meta(BaseModel):
     statuses: list[StatusCount]  # todos os status, na ordem do glossário, com a contagem
     event_types: list[Label]
     makes: list[str]
+    years: list[int]  # anos que aparecem no catálogo, em ordem
     warehouses: list[Ref]
     channel_url: str
 

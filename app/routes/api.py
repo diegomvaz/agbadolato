@@ -114,14 +114,15 @@ def meta(session: SessionDep):
         ],
         event_types=[schemas.Label(value=t.value, label=labels.EVENT_TYPE_LABELS[t]) for t in EventType],
         makes=sorted({m for m in session.exec(select(Car.make)) if m}),
+        years=sorted({y for y in session.exec(select(Car.year)) if y}),
         warehouses=[schemas.Ref(id=w.id, name=w.name) for w in session.exec(select(Warehouse).order_by(Warehouse.name))],
         channel_url=get_settings().channel_url,
     )
 
 
 @router.get("/cars", response_model=list[schemas.CarCard])
-def cars(session: SessionDep, q: str = "", status: str = "", warehouse: str = "", make: str = ""):
-    return _cards(session, views.search_cars(session, q, status, warehouse, make))
+def cars(session: SessionDep, q: str = "", status: str = "", warehouse: str = "", make: str = "", year: str = ""):
+    return _cards(session, views.search_cars(session, q, status, warehouse, make, year))
 
 
 @router.get("/cars/{car_id}", response_model=schemas.CarDetail)

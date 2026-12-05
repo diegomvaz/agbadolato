@@ -110,8 +110,11 @@ def timeline(session: Session, events: list[CarEvent], with_car: bool = False) -
     ]
 
 
-def search_cars(session: Session, q: str = "", status: str = "", warehouse: str = "", make: str = "") -> list[Car]:
-    """Filtra por status, local ("none" = sem local) e marca; `q` busca em nome, apelido, aliases e placa."""
+def search_cars(
+    session: Session, q: str = "", status: str = "", warehouse: str = "", make: str = "", year: str = ""
+) -> list[Car]:
+    """Filtra por status, local ("none" = sem local), marca e ano ("none" = sem ano);
+    `q` busca em nome, apelido, aliases e placa."""
     stmt = select(Car)
     if status:
         stmt = stmt.where(Car.status == status)
@@ -121,6 +124,10 @@ def search_cars(session: Session, q: str = "", status: str = "", warehouse: str 
         stmt = stmt.where(Car.warehouse_id == int(warehouse))
     if make:
         stmt = stmt.where(Car.make == make)
+    if year == "none":
+        stmt = stmt.where(Car.year.is_(None))
+    elif year.isdigit():
+        stmt = stmt.where(Car.year == int(year))
     cars = session.exec(stmt.order_by(Car.make, Car.model, Car.year, Car.id)).all()
     if q.strip():
         needle = catalog.normalize(q)

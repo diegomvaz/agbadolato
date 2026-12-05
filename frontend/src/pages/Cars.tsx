@@ -15,6 +15,7 @@ export function Cars() {
   const status = params.get("status") ?? "";
   const make = params.get("make") ?? "";
   const warehouse = params.get("warehouse") ?? "";
+  const year = params.get("year") ?? "";
   const view = params.get("view") === "table" ? "table" : "gallery";
   const [q, setQ] = useState(params.get("q") ?? "");
   const [debounced, setDebounced] = useState(q);
@@ -41,8 +42,8 @@ export function Cars() {
   }
 
   const meta = useMeta();
-  const cars = useCars({ q: debounced, status, make, warehouse });
-  const hasFilters = Boolean(status || make || warehouse || debounced);
+  const cars = useCars({ q: debounced, status, make, warehouse, year });
+  const hasFilters = Boolean(status || make || warehouse || year || debounced);
   const gallery = useMemo(() => defaultOrder(cars.data ?? []), [cars.data]);
 
   // altura da barra de filtros (fixa no topo), para o cabeçalho da tabela grudar logo abaixo dela
@@ -77,6 +78,12 @@ export function Cars() {
               />
             </div>
             <Select value={make} onChange={(v) => setParam("make", v)} label="Todas as marcas" options={(meta.data?.makes ?? []).map((m) => [m, m])} />
+            <Select
+              value={year}
+              onChange={(v) => setParam("year", v)}
+              label="Todos os anos"
+              options={[...(meta.data?.years ?? []).map((y) => [String(y), String(y)] as [string, string]), ["none", "Ano não informado"]]}
+            />
             <Select
               value={warehouse}
               onChange={(v) => setParam("warehouse", v)}

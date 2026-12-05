@@ -349,3 +349,18 @@ def test_move_event_and_alias_between_cars(client, session):
     assert client.post(f"/api/admin/cars/{source_id}/aliases/{dup_id}/move", json={"car_id": target_id}).status_code == 200
     session.expire_all()
     assert session.get(CarAlias, dup_id) is None
+
+
+def test_cars_year_filter(client, session):
+    car = Car(make="Simca", model="Esplanada", year=1967)
+    nameless = Car(make="Simca", model="Esplanada")
+    session.add_all([car, nameless])
+    session.commit()
+    assert 1967 in client.get("/api/meta").json()["years"]
+    by_year = client.get("/api/admin/cars", params={"year": "1967"}).json()
+    assert car.id in {c["id"] for c in by_year} and all(c["year"] == 1967 for c in by_year)
+    no_year = client.get("/api/admin/cars", params={"year": "none"}).json()
+    assert nameless.id in {c["id"] for c in no_year} and all(c["year"] is None for c in no_year)
+    # combina com os outros filtros
+    both = client.get("/api/admin/cars", params={"year": "1967", "q": "esplanada"}).json()
+    assert car.id in {c["id"] for c in both}

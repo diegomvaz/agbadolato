@@ -13,7 +13,13 @@ type SortKey = "name" | "year" | "status" | "warehouse" | "events" | "last_date"
 export function Cars() {
   useTitle("Carros");
   const [sp, setSp] = useSearchParams();
-  const filters: CarFilters = { q: sp.get("q") ?? "", status: sp.get("status") ?? "", warehouse: sp.get("warehouse") ?? "", make: sp.get("make") ?? "" };
+  const filters: CarFilters = {
+    q: sp.get("q") ?? "",
+    status: sp.get("status") ?? "",
+    warehouse: sp.get("warehouse") ?? "",
+    make: sp.get("make") ?? "",
+    year: sp.get("year") ?? "",
+  };
   const view = sp.get("view") === "table" ? "table" : "gallery";
   // lê a URL atual (e não a da última renderização): a busca com atraso não desfaz outro filtro
   const set = (patch: Record<string, string>) =>
@@ -80,6 +86,17 @@ export function Cars() {
             {meta?.makes.map((m) => (
               <option key={m}>{m}</option>
             ))}
+          </select>
+        </Field>
+        <Field label="Ano">
+          <select className={inputClass} value={filters.year} onChange={(e) => set({ year: e.target.value })}>
+            <option value="">Todos</option>
+            {meta?.years.map((y) => (
+              <option key={y} value={y}>
+                {y}
+              </option>
+            ))}
+            <option value="none">Sem ano</option>
           </select>
         </Field>
         <Field label="Local">

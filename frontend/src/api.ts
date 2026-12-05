@@ -35,6 +35,7 @@ export interface Meta {
   statuses: { status: CarStatus; label: string; count: number }[];
   event_types: { value: EventType; label: string }[];
   makes: string[];
+  years: number[];
   warehouses: Ref[];
   channel_url: string;
 }
@@ -128,6 +129,7 @@ export interface CarFilters {
   status?: string;
   make?: string;
   warehouse?: string;
+  year?: string; // "none" = sem ano
 }
 
 function query(params: object): string {

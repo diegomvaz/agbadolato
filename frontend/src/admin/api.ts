@@ -323,6 +323,7 @@ export interface CarFilters {
   status?: string;
   warehouse?: string;
   make?: string;
+  year?: string; // "none" = sem ano
 }
 
 export const useAdminCars = (f: CarFilters) =>

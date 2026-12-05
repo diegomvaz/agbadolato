@@ -31,9 +31,11 @@ def _car_or_404(session, car_id: int) -> Car:
 
 
 @router.get("/cars", response_model=list[schemas.CarCard])
-def list_cars(session: SessionDep, q: str = "", status: str = "", warehouse: str = "", make: str = ""):
+def list_cars(
+    session: SessionDep, q: str = "", status: str = "", warehouse: str = "", make: str = "", year: str = ""
+):
     """Como /api/cars, mas sem foto escolhida a imagem cai para a miniatura do vídeo mais recente."""
-    rows = views.car_rows(session, views.search_cars(session, q, status, warehouse, make))
+    rows = views.car_rows(session, views.search_cars(session, q, status, warehouse, make, year))
     return [public_api._card(r).model_copy(update={"image": r.image}) for r in rows]
 
 
