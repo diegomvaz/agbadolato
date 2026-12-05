@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
-import { useCar, type EventType } from "../api";
+import { useCar, type CarSummary, type EventType } from "../api";
 import { carTitle } from "../components/CarCard";
 import { ActivityChart } from "../components/car/ActivityChart";
 import { JourneyRow, PeopleList, TypeBreakdown } from "../components/car/Insights";
@@ -26,6 +26,8 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "linha", label: "Linha do tempo" },
   { id: "tipo", label: "Por tipo" },
 ];
+
+const CARD = "rounded-2xl bg-white p-5 shadow-sm ring-1 ring-stone-200";
 
 export function Car() {
   const id = Number(useParams().id);
@@ -87,15 +89,17 @@ export function Car() {
 
   const c = car.data;
   const specs = FIELDS.filter(([k]) => c[k] !== null && c[k] !== "");
+  const hasEvents = events.length > 0;
   const buckets = activityBuckets(events);
   const types = typeCounts(events);
   const path = journey(events);
   const people = peopleCounts(events);
   const videos = videoGroups(events);
 
-  // a ficha aparece logo abaixo do topo, antes dos números (celular e desktop)
+  // ---------- blocos da página ----------
+
   const fichaCard = (
-    <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-stone-200">
+    <div className={CARD}>
       <h2 className="text-2xl font-semibold">Ficha</h2>
       <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4 lg:grid-cols-[repeat(auto-fit,minmax(8rem,1fr))]">
         {specs.map(([k, label]) => (
@@ -108,6 +112,105 @@ export function Car() {
       {c.notes && <p className="mt-4 whitespace-pre-line border-t border-stone-100 pt-4 text-[15px] text-stone-700">{c.notes}</p>}
     </div>
   );
+
+  const summaryCard = c.summary ? <SummaryCard summary={c.summary} /> : null;
+
+  const journeyCard = hasEvents ? (
+    <div className={`${CARD} space-y-5`}>
+      <h2 className="text-xl font-semibold">Jornada</h2>
+      <JourneyRow title="Situação" steps={path.statuses} empty="Nenhuma mudança de situação citada." />
+      <JourneyRow title="Por onde passou" steps={path.places} empty="Nenhum local citado." />
+    </div>
+  ) : null;
+
+  const peopleCard =
+    people.length > 0 ? (
+      <div className={CARD}>
+        <h2 className="text-xl font-semibold">Quem trabalhou nele</h2>
+        <p className="mb-3 mt-1 text-xs text-stone-500">Pessoas citadas nas atualizações, com o número de vezes.</p>
+        <PeopleList people={people} />
+      </div>
+    ) : null;
+
+  const aliasesCard =
+    c.aliases.length > 0 ? (
+      <div className={CARD}>
+        <h2 className="text-xl font-semibold">Também chamado de</h2>
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {c.aliases.map((a) => (
+            <span key={a} className="rounded-full bg-paper px-3 py-1 text-sm italic text-stone-700">
+              {a}
+            </span>
+          ))}
+        </div>
+      </div>
+    ) : null;
+
+  const activityCard = (
+    <div className={CARD}>
+      <div className="mb-6 flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-xl font-semibold">Atualizações ao longo do tempo</h3>
+        <span className="text-xs text-stone-500">{buckets[0]?.key.length === 7 ? "por mês" : "por ano"} · clique numa barra para ver</span>
+      </div>
+      <ActivityChart buckets={buckets} onSelect={goToMonths} />
+    </div>
+  );
+
+  const typesCard = (
+    <div className={CARD}>
+      <h3 className="mb-3 text-xl font-semibold">O que foi feito</h3>
+      <TypeBreakdown types={types} onSelect={goToType} />
+    </div>
+  );
+
+  const tabsSection = (
+    <section ref={tabsRef} className="scroll-mt-20">
+      <div role="tablist" aria-label="Formas de ver as atualizações" className="mb-6 flex gap-1 border-b border-stone-200">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            role="tab"
+            type="button"
+            aria-selected={tab === t.id}
+            onClick={() => update({ aba: t.id === "videos" ? null : t.id, tipo: null, mes: null })}
+            className={`-mb-px shrink-0 border-b-2 px-2.5 py-2.5 text-[15px] font-medium transition sm:px-4 sm:text-base ${
+              tab === t.id ? "border-brass-500 text-ink" : "border-transparent text-stone-500 hover:text-ink"
+            }`}
+          >
+            {t.label}
+            <span className="ml-1.5 text-sm text-stone-400">{t.id === "linha" ? months.length : t.id === "tipo" ? types.length : videos.length}</span>
+          </button>
+        ))}
+      </div>
+
+      {!hasEvents ? (
+        <p className="text-sm text-stone-500">Nenhuma atualização registrada.</p>
+      ) : tab === "linha" ? (
+        <MonthsTab
+          events={events}
+          open={open}
+          focus={focusMonth}
+          onToggle={(m) => {
+            const next = new Set(open);
+            next.has(m) ? next.delete(m) : next.add(m);
+            setOpenMonths(next);
+            setFocusMonth(null);
+          }}
+          onSetOpen={(ms) => {
+            setOpenMonths(new Set(ms));
+            setFocusMonth(ms.length === 1 ? ms[0] : null);
+            if (ms.length === 1) update({ mes: ms[0] });
+          }}
+        />
+      ) : tab === "tipo" ? (
+        <TypesTab events={events} selected={selectedType} onSelect={(t) => update({ tipo: t })} />
+      ) : (
+        <VideosTab events={events} />
+      )}
+    </section>
+  );
+
+  // ---------- página ----------
 
   return (
     <>
@@ -134,121 +237,45 @@ export function Car() {
 
       <div className="container-page relative -mt-6">{fichaCard}</div>
 
-      {c.summary && (
-        <section className="container-page mt-6">
-          <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-stone-200 sm:p-8">
-            <h2 className="text-2xl font-semibold">A história</h2>
-            <div className="mt-4 max-w-3xl space-y-4 text-[17px] leading-relaxed text-stone-800">
-              {c.summary.text.split(/\n\s*\n/).map((p, i) => (
-                <p key={i}>{p.trim()}</p>
-              ))}
-            </div>
-            <p className="mt-5 border-t border-stone-100 pt-3 text-xs text-stone-500">
-              {c.summary.ai ? "✦ Resumo gerado por IA" : "Resumo"}
-              {c.summary.events > 0 && ` a partir de ${plural(c.summary.events, "atualização", "atualizações")}`}
-              {c.summary.last_date && `, até ${formatMonth(c.summary.last_date)}`}. Os detalhes e os vídeos estão na linha do tempo abaixo.
-            </p>
-          </div>
-        </section>
-      )}
-
-      {events.length > 0 && (
-        <section className="container-page mt-10 grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-          <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-stone-200">
-            <div className="mb-6 flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-xl font-semibold">Atualizações ao longo do tempo</h2>
-              <span className="text-xs text-stone-500">{buckets[0]?.key.length === 7 ? "por mês" : "por ano"} · clique numa barra para ver</span>
-            </div>
-            <ActivityChart buckets={buckets} onSelect={goToMonths} />
-          </div>
-          <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-stone-200">
-            <h2 className="mb-3 text-xl font-semibold">O que foi feito</h2>
-            <TypeBreakdown types={types} onSelect={goToType} />
-          </div>
-        </section>
-      )}
-
-      <div className="container-page mt-10 grid gap-10 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <section ref={tabsRef} className="scroll-mt-20">
-          <div role="tablist" aria-label="Formas de ver as atualizações" className="mb-6 flex gap-1 border-b border-stone-200">
-            {TABS.map((t) => (
-              <button
-                key={t.id}
-                role="tab"
-                type="button"
-                aria-selected={tab === t.id}
-                onClick={() => update({ aba: t.id === "videos" ? null : t.id, tipo: null, mes: null })}
-                className={`-mb-px shrink-0 border-b-2 px-2.5 py-2.5 text-[15px] font-medium transition sm:px-4 sm:text-base ${
-                  tab === t.id ? "border-brass-500 text-ink" : "border-transparent text-stone-500 hover:text-ink"
-                }`}
-              >
-                {t.label}
-                <span className="ml-1.5 text-sm text-stone-400">
-                  {t.id === "linha" ? months.length : t.id === "tipo" ? types.length : videos.length}
-                </span>
-              </button>
-            ))}
-          </div>
-
-          {events.length === 0 ? (
-            <p className="text-sm text-stone-500">Nenhuma atualização registrada.</p>
-          ) : tab === "linha" ? (
-            <MonthsTab
-              events={events}
-              open={open}
-              focus={focusMonth}
-              onToggle={(m) => {
-                const next = new Set(open);
-                next.has(m) ? next.delete(m) : next.add(m);
-                setOpenMonths(next);
-                setFocusMonth(null);
-              }}
-              onSetOpen={(ms) => {
-                setOpenMonths(new Set(ms));
-                setFocusMonth(ms.length === 1 ? ms[0] : null);
-                if (ms.length === 1) update({ mes: ms[0] });
-              }}
-            />
-          ) : tab === "tipo" ? (
-            <TypesTab events={events} selected={selectedType} onSelect={(t) => update({ tipo: t })} />
-          ) : (
-            <VideosTab events={events} />
-          )}
-        </section>
-
+      {/* coluna principal (resumo e vídeos) e barra lateral (jornada, pessoas, aliases); os números ficam no fim */}
+      <div className="container-page mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-8">
+        <div className="min-w-0 space-y-10">
+          {summaryCard}
+          {tabsSection}
+        </div>
         <aside className="space-y-5">
-          {c.aliases.length > 0 && (
-            <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-stone-200">
-              <h2 className="text-xl font-semibold">Também chamado de</h2>
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                {c.aliases.map((a) => (
-                  <span key={a} className="rounded-full bg-paper px-3 py-1 text-sm italic text-stone-700">
-                    {a}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {events.length > 0 && (
-            <div className="space-y-5 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-stone-200">
-              <h2 className="text-xl font-semibold">Jornada</h2>
-              <JourneyRow title="Situação" steps={path.statuses} empty="Nenhuma mudança de situação citada." />
-              <JourneyRow title="Por onde passou" steps={path.places} empty="Nenhum local citado." />
-            </div>
-          )}
-
-          {people.length > 0 && (
-            <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-stone-200">
-              <h2 className="text-xl font-semibold">Quem trabalhou nele</h2>
-              <p className="mb-3 mt-1 text-xs text-stone-500">Pessoas citadas nas atualizações, com o número de vezes.</p>
-              <PeopleList people={people} />
-            </div>
-          )}
+          {journeyCard}
+          {peopleCard}
+          {aliasesCard}
         </aside>
       </div>
+      {hasEvents && (
+        <section className="container-page mt-12">
+          <h2 className="mb-4 text-2xl font-semibold">Em números</h2>
+          <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+            {activityCard}
+            {typesCard}
+          </div>
+        </section>
+      )}
     </>
   );
 }
 
-
+function SummaryCard({ summary }: { summary: CarSummary }) {
+  return (
+    <section className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-stone-200 sm:p-8">
+      <h2 className="text-2xl font-semibold">A história</h2>
+      <div className="mt-4 space-y-4 text-[17px] leading-relaxed text-stone-800">
+        {summary.text.split(/\n\s*\n/).map((p, i) => (
+          <p key={i}>{p.trim()}</p>
+        ))}
+      </div>
+      <p className="mt-5 border-t border-stone-100 pt-3 text-xs text-stone-500">
+        {summary.ai ? "✦ Resumo gerado por IA" : "Resumo"}
+        {summary.events > 0 && ` a partir de ${plural(summary.events, "atualização", "atualizações")}`}
+        {summary.last_date && `, até ${formatMonth(summary.last_date)}`}. Os detalhes estão nos vídeos abaixo.
+      </p>
+    </section>
+  );
+}
