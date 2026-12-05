@@ -89,19 +89,35 @@ def groups(session: Session, video: Video) -> list[ReviewGroup]:
             g.aliases.append(s)
         else:
             g.events.append(s)
+    # o vínculo de cada grupo vem da primeira sugestão com alvo; carros, aliases e pendentes são lidos
+    # de uma vez (o banco fica longe: uma consulta por grupo deixava a tela lenta)
+    refs: dict[str, Suggestion] = {}
     for g in result.values():
         g.events.sort(key=lambda e: (e.timestamp_s or 0, e.id))
         ref = g.update or next(iter(g.events + g.aliases), None)
         if g.new_car is None and ref is not None:
-            if ref.target_car_id is not None:
-                g.car = session.get(Car, ref.target_car_id)
-                g.car_aliases = [
-                    a.alias for a in session.exec(select(CarAlias).where(CarAlias.car_id == ref.target_car_id))
-                ]
-            elif ref.target_suggestion_id is not None:
-                g.pending = session.get(Suggestion, ref.target_suggestion_id)
-                if g.pending is not None:
-                    g.pending_video = session.get(Video, g.pending.video_id)
+            refs[g.key] = ref
+    car_ids = {r.target_car_id for r in refs.values() if r.target_car_id is not None}
+    pending_ids = {r.target_suggestion_id for r in refs.values() if r.target_car_id is None and r.target_suggestion_id}
+    cars = {c.id: c for c in session.exec(select(Car).where(Car.id.in_(car_ids)))} if car_ids else {}
+    aliases: dict[int, list[str]] = defaultdict(list)
+    if car_ids:
+        for a in session.exec(select(CarAlias).where(CarAlias.car_id.in_(car_ids)).order_by(CarAlias.id)):
+            aliases[a.car_id].append(a.alias)
+    pendings = (
+        {p.id: p for p in session.exec(select(Suggestion).where(Suggestion.id.in_(pending_ids)))} if pending_ids else {}
+    )
+    video_ids = {p.video_id for p in pendings.values()}
+    videos = {v.id: v for v in session.exec(select(Video).where(Video.id.in_(video_ids)))} if video_ids else {}
+    for key, ref in refs.items():
+        g = result[key]
+        if ref.target_car_id is not None:
+            g.car = cars.get(ref.target_car_id)
+            g.car_aliases = aliases.get(ref.target_car_id, [])
+        elif ref.target_suggestion_id is not None:
+            g.pending = pendings.get(ref.target_suggestion_id)
+            if g.pending is not None:
+                g.pending_video = videos.get(g.pending.video_id)
     return sorted(result.values(), key=lambda g: (g.first_ts, g.key))
 
 

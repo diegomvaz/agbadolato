@@ -114,6 +114,9 @@ interface ActionOptions<R> {
   invalidate?: QueryKey[];
   /** Mostrar a `message` da resposta (padrão: sim). */
   toast?: boolean;
+  /** Esperar as consultas recarregarem antes do aviso e do onSuccess (padrão: sim). Com false, a recarga
+   *  fica em segundo plano: útil quando o onSuccess sai da página (ex.: aprovar e ir para o próximo vídeo). */
+  waitRefresh?: boolean;
   /** Pergunta antes de rodar. */
   confirm?: string | { text: string; confirmLabel?: string; danger?: boolean };
   onSuccess?: (result: R) => void;
@@ -126,7 +129,8 @@ export function useAction<V = void, R = Message>(fn: (vars: V) => Promise<R>, op
   const mutation = useMutation({
     mutationFn: fn,
     onSuccess: async (result) => {
-      await Promise.all((opts.invalidate ?? []).map((queryKey) => qc.invalidateQueries({ queryKey })));
+      const refresh = Promise.all((opts.invalidate ?? []).map((queryKey) => qc.invalidateQueries({ queryKey })));
+      if (opts.waitRefresh !== false) await refresh;
       const message = (result as Partial<Message> | undefined)?.message;
       if (opts.toast !== false && message) toast(message);
       opts.onSuccess?.(result);

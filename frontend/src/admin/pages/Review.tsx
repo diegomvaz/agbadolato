@@ -13,6 +13,7 @@ import {
   type Identification,
   type ReviewGroup,
   type ReviewOptions,
+  type ReviewQueue,
   type ReviewVideo,
   type Suggestion,
   type SuggestionEdit,
@@ -20,7 +21,7 @@ import {
 } from "../api";
 import { PlayerFrame, SeekLink, SeekProvider } from "../components/InlinePlayer";
 import { ErrorState } from "../components/States";
-import { Button, Card, Chip, PageSkeleton, VideoStatusChip, inputClass } from "../components/ui";
+import { Button, Card, Chip, PageSkeleton, Spinner, VideoStatusChip, inputClass } from "../components/ui";
 import { useAction, useFeedback } from "../feedback";
 import { dateBR, dateTimeBR, usd } from "../labels";
 
@@ -45,48 +46,57 @@ function useReviewKeys(yid: string) {
 }
 
 /**
- * Edições inline em andamento: a aprovação espera todas terminarem (a última edição sai no blur,
- * logo antes do clique em "Aprovar") e a página mostra "Salvando…" / "✓ Salvo".
+ * Gravações da revisão (edições inline e rejeitar/restaurar), em fila:
+ * - vão ao servidor uma de cada vez, na ordem dos cliques (dois cliques rápidos não chegam invertidos);
+ * - a revisão só é recarregada quando a fila esvazia (uma recarga no meio não desfaz na tela um clique ainda não gravado);
+ * - a aprovação espera a fila (a última edição sai no blur, logo antes do clique em "Aprovar");
+ * - a página mostra "Salvando…" / "✓ Salvo".
  */
 interface EditTracker {
-  track: (p: Promise<unknown>) => void;
+  write: (request: () => Promise<unknown>) => void;
   settle: () => Promise<unknown>;
   pending: number;
   saved: boolean;
 }
 const EditContext = createContext<EditTracker | null>(null);
 
-function useEditTracker(): EditTracker {
-  const inflight = useRef(new Set<Promise<unknown>>());
-  const [pending, setPending] = useState(0);
-  const [saved, setSaved] = useState(false);
-  const track = useCallback((p: Promise<unknown>) => {
-    inflight.current.add(p);
-    setPending((n) => n + 1);
-    setSaved(false);
-    p.finally(() => {
-      inflight.current.delete(p);
-      setPending((n) => n - 1);
-      setSaved(true);
-    });
-  }, []);
-  const settle = useCallback(() => Promise.allSettled([...inflight.current]), []);
-  return { track, settle, pending, saved };
-}
-
-/** Edição inline de uma sugestão: salva o campo e recarrega a revisão em segundo plano. */
-function useEdit(yid: string) {
+function useEditTracker(yid: string): EditTracker {
   const qc = useQueryClient();
   const { toast } = useFeedback();
+  const chain = useRef<Promise<unknown>>(Promise.resolve());
+  const count = useRef(0);
+  const [pending, setPending] = useState(0);
+  const [saved, setSaved] = useState(false);
+  const write = useCallback(
+    (request: () => Promise<unknown>) => {
+      qc.cancelQueries({ queryKey: ["admin", "review", yid] }); // uma recarga antiga não sobrescreve a tela
+      count.current += 1;
+      setPending(count.current);
+      setSaved(false);
+      chain.current = chain.current
+        .then(request)
+        .catch((e) => toast(e instanceof Error ? e.message : String(e), "error"))
+        .finally(() => {
+          count.current -= 1;
+          setPending(count.current);
+          setSaved(true);
+          if (count.current === 0) {
+            // recarrega do servidor (e, se algo falhou, a tela volta ao estado gravado)
+            qc.invalidateQueries({ queryKey: ["admin", "review", yid] });
+            qc.invalidateQueries({ queryKey: ["admin", "review-queue"] });
+          }
+        });
+    },
+    [qc, toast, yid],
+  );
+  const settle = useCallback(() => chain.current, []);
+  return { write, settle, pending, saved };
+}
+
+/** Edição inline de uma sugestão: entra na fila de gravações. */
+function useEdit() {
   const tracker = useContext(EditContext);
-  return (id: number, changes: SuggestionEdit) => {
-    const p = api
-      .post(`/suggestions/${id}/edit`, changes)
-      .then(() => qc.invalidateQueries({ queryKey: ["admin", "review", yid] }))
-      .catch((e) => toast(e instanceof Error ? e.message : String(e), "error"));
-    tracker?.track(p);
-    return p;
-  };
+  return (id: number, changes: SuggestionEdit) => tracker?.write(() => api.post(`/suggestions/${id}/edit`, changes));
 }
 
 function ReviewPage({ data }: { data: ReviewVideo }) {
@@ -94,19 +104,31 @@ function ReviewPage({ data }: { data: ReviewVideo }) {
   const yid = video.youtube_id;
   const navigate = useNavigate();
   const keys = useReviewKeys(yid);
-  const tracker = useEditTracker();
+  const tracker = useEditTracker(yid);
+  const qc = useQueryClient();
+  // a fila de revisão some com o vídeo já na hora (a recarga do servidor vem em segundo plano)
+  const dropFromQueue = () =>
+    qc.setQueryData<ReviewQueue>(["admin", "review-queue"], (d) => d && { ...d, videos: d.videos.filter((x) => x.video.youtube_id !== yid) });
   const approve = useAction(async () => {
-    await tracker.settle(); // não aprova antes de salvar a última edição
+    await tracker.settle(); // não aprova antes de gravar a última edição ou clique
     return api.post<{ message: string; next: string | null }>(`/review/${yid}/approve`);
   }, {
     invalidate: [["admin"], ["cars"], ["car"], ["meta"], ["warehouses"], ["people"]],
+    waitRefresh: false, // vai direto para o próximo vídeo; as outras telas recarregam em segundo plano
     confirm: "Aprovar este vídeo? As sugestões não rejeitadas entram no catálogo.",
-    onSuccess: (r) => navigate(r.next ? `/review/${r.next}` : "/review"),
+    onSuccess: (r) => {
+      dropFromQueue();
+      navigate(r.next ? `/review/${r.next}` : "/review");
+    },
   });
   const reject = useAction(() => api.post(`/review/${yid}/reject`), {
     invalidate: keys,
     confirm: { text: "Descartar toda a análise deste vídeo? Ele volta para “Transcrito” e pode ser analisado de novo.", danger: true, confirmLabel: "Descartar" },
-    onSuccess: () => navigate("/review"),
+    waitRefresh: false,
+    onSuccess: () => {
+      dropFromQueue();
+      navigate("/review");
+    },
   });
   const active = groups.filter((g) => !g.rejected).length;
 
@@ -184,6 +206,12 @@ function ReviewPage({ data }: { data: ReviewVideo }) {
           )}
         </section>
       </div>
+      {(approve.pending || reject.pending) && (
+        <BusyOverlay
+          title={approve.pending ? "Aprovando o vídeo…" : "Descartando a análise…"}
+          text={approve.pending ? "Gravando os carros, eventos, aliases, locais e pessoas no catálogo." : "As sugestões voltam a ficar disponíveis para uma nova análise."}
+        />
+      )}
       <datalist id="warehouse-names">
         {data.options.warehouses.map((w) => (
           <option key={w} value={w} />
@@ -193,20 +221,64 @@ function ReviewPage({ data }: { data: ReviewVideo }) {
   );
 }
 
+/** Camada sobre a página enquanto uma ação demorada roda (impede cliques e mostra o andamento). */
+function BusyOverlay({ title, text }: { title: string; text: string }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4 backdrop-blur-sm" role="alertdialog" aria-busy="true" aria-live="assertive">
+      <div className="flex max-w-sm items-center gap-4 rounded-2xl bg-white p-5 shadow-2xl">
+        <Spinner className="h-8 w-8 shrink-0 text-brass-600" />
+        <div>
+          <p className="font-semibold">{title}</p>
+          <p className="mt-0.5 text-sm text-stone-600">{text}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const toggleState = (s: SuggestionState): SuggestionState => (s === "rejected" ? "pending" : "rejected");
+
+/** Aplica `fn` a todas as sugestões da revisão e recalcula se cada grupo ficou todo rejeitado. */
+function mapSuggestions(d: ReviewVideo, fn: (s: Suggestion) => Suggestion): ReviewVideo {
+  const m = (s: Suggestion | null) => (s ? fn(s) : null);
+  return {
+    ...d,
+    groups: d.groups.map((g) => {
+      const next = { ...g, new_car: m(g.new_car), update: m(g.update), aliases: g.aliases.map(fn), events: g.events.map(fn) };
+      const items = [next.new_car, next.update, ...next.aliases, ...next.events].filter((x): x is Suggestion => !!x);
+      return { ...next, rejected: items.length > 0 && items.every((x) => x.state === "rejected") };
+    }),
+    warehouses: d.warehouses.map(fn),
+    people: d.people.map(fn),
+  };
+}
+
+/**
+ * Rejeitar/restaurar (tags, eventos, dados citados, locais, pessoas, carro inteiro): muda na tela na hora
+ * e grava em segundo plano; a revisão é recarregada depois (e volta ao estado do servidor se der erro).
+ */
+function useStateToggle(yid: string) {
+  const qc = useQueryClient();
+  const tracker = useContext(EditContext);
+  const apply = (fn: (s: Suggestion) => Suggestion, request: () => Promise<unknown>) => {
+    qc.cancelQueries({ queryKey: ["admin", "review", yid] });
+    qc.setQueryData<ReviewVideo>(["admin", "review", yid], (d) => d && mapSuggestions(d, fn));
+    tracker?.write(request);
+  };
+  return {
+    suggestion: (id: number, state: SuggestionState) =>
+      apply((s) => (s.id === id ? { ...s, state } : s), () => api.post(`/suggestions/${id}/state`, { state })),
+    group: (g: ReviewGroup, state: SuggestionState) => {
+      const ids = new Set([g.new_car, g.update, ...g.aliases, ...g.events].filter((x): x is Suggestion => !!x).map((x) => x.id));
+      apply((s) => (ids.has(s.id) ? { ...s, state } : s), () => api.post(`/review/${yid}/group-state`, { group_key: g.key, state }));
+    },
+  };
+}
 
 function GroupCard({ g, data }: { g: ReviewGroup; data: ReviewVideo }) {
   const yid = data.video.youtube_id;
-  const keys = useReviewKeys(yid);
   const head = g.new_car ?? g.update;
-  const groupState = useAction((state: SuggestionState) => api.post(`/review/${yid}/group-state`, { group_key: g.key, state }), {
-    invalidate: keys,
-    toast: false,
-  });
-  const setState = useAction((v: { id: number; state: SuggestionState }) => api.post(`/suggestions/${v.id}/state`, { state: v.state }), {
-    invalidate: keys,
-    toast: false,
-  });
+  const toggle = useStateToggle(yid);
 
   return (
     <Card
@@ -243,9 +315,8 @@ function GroupCard({ g, data }: { g: ReviewGroup; data: ReviewVideo }) {
         </div>
         <Button
           size="sm"
-          busy={groupState.pending}
           title={g.rejected ? undefined : "Não é um carro da coleção ou não deve entrar no catálogo"}
-          onClick={() => groupState.run(g.rejected ? "pending" : "rejected")}
+          onClick={() => toggle.group(g, g.rejected ? "pending" : "rejected")}
         >
           {g.rejected ? "Desfazer" : "Ignorar carro"}
         </Button>
@@ -254,8 +325,8 @@ function GroupCard({ g, data }: { g: ReviewGroup; data: ReviewVideo }) {
       {!g.rejected && (
         <>
           <Relink g={g} yid={yid} />
-          {g.new_car && <IdentificationFields s={g.new_car} options={data.options} yid={yid} />}
-          {!g.new_car && g.update && <UpdateFields g={g} s={g.update} options={data.options} yid={yid} onToggle={(st) => setState.run({ id: g.update!.id, state: st })} />}
+          {g.new_car && <IdentificationFields s={g.new_car} options={data.options} />}
+          {!g.new_car && g.update && <UpdateFields g={g} s={g.update} options={data.options} onToggle={(st) => toggle.suggestion(g.update!.id, st)} />}
 
           {(g.aliases.length > 0 || (g.car?.aliases.length ?? 0) > 0) && (
             <div className="mb-3 flex flex-wrap items-center gap-1 text-xs">
@@ -268,7 +339,7 @@ function GroupCard({ g, data }: { g: ReviewGroup; data: ReviewVideo }) {
               {g.aliases.map((a) => (
                 <button
                   key={a.id}
-                  onClick={() => setState.run({ id: a.id, state: toggleState(a.state) })}
+                  onClick={() => toggle.suggestion(a.id, toggleState(a.state))}
                   title={a.state === "rejected" ? "Clique para usar" : "Clique para descartar"}
                   className={`rounded-full px-2 py-0.5 font-medium ${
                     a.state === "rejected" ? "bg-stone-100 text-stone-400 line-through" : "bg-sky-50 text-sky-800 ring-1 ring-sky-200"
@@ -282,7 +353,7 @@ function GroupCard({ g, data }: { g: ReviewGroup; data: ReviewVideo }) {
 
           <ol className="space-y-2">
             {g.events.map((e) => (
-              <EventItem key={e.id} e={e} url={data.video.url} options={data.options} yid={yid} onToggle={() => setState.run({ id: e.id, state: toggleState(e.state) })} />
+              <EventItem key={e.id} e={e} url={data.video.url} options={data.options} onToggle={() => toggle.suggestion(e.id, toggleState(e.state))} />
             ))}
             {!g.events.length && <li className="text-xs text-stone-500">Sem eventos neste vídeo.</li>}
           </ol>
@@ -367,8 +438,8 @@ const fieldValue = (key: CarFieldKey, raw: string): string | number | null => {
   return t || null;
 };
 
-function IdentificationFields({ s, options, yid }: { s: Suggestion; options: ReviewOptions; yid: string }) {
-  const edit = useEdit(yid);
+function IdentificationFields({ s, options }: { s: Suggestion; options: ReviewOptions }) {
+  const edit = useEdit();
   const ident = (s.payload.identification ?? {}) as Identification;
   return (
     <div className="mb-3 grid grid-cols-2 gap-2 md:grid-cols-4">
@@ -379,8 +450,8 @@ function IdentificationFields({ s, options, yid }: { s: Suggestion; options: Rev
   );
 }
 
-function UpdateFields({ g, s, options, yid, onToggle }: { g: ReviewGroup; s: Suggestion; options: ReviewOptions; yid: string; onToggle: (st: SuggestionState) => void }) {
-  const edit = useEdit(yid);
+function UpdateFields({ g, s, options, onToggle }: { g: ReviewGroup; s: Suggestion; options: ReviewOptions; onToggle: (st: SuggestionState) => void }) {
+  const edit = useEdit();
   const changes = (s.payload.changes ?? {}) as Identification;
   const keys = (Object.keys(changes) as CarFieldKey[]).filter((k) => k in options.field_labels);
   if (!keys.length) return null;
@@ -429,8 +500,8 @@ function FieldInput({ label, defaultValue, numeric, onSave }: { label: ReactNode
   );
 }
 
-function EventItem({ e, url, options, yid, onToggle }: { e: Suggestion; url: string; options: ReviewOptions; yid: string; onToggle: () => void }) {
-  const edit = useEdit(yid);
+function EventItem({ e, url, options, onToggle }: { e: Suggestion; url: string; options: ReviewOptions; onToggle: () => void }) {
+  const edit = useEdit();
   const p = e.payload as unknown as EventPayload;
   const rejected = e.state === "rejected";
   const saveDescription = useBlurSave((v) => edit(e.id, { description: v }));
@@ -482,11 +553,8 @@ function EventItem({ e, url, options, yid, onToggle }: { e: Suggestion; url: str
 }
 
 function NamedItem({ item, url, yid }: { item: Suggestion; url: string; yid: string }) {
-  const edit = useEdit(yid);
-  const toggle = useAction(() => api.post(`/suggestions/${item.id}/state`, { state: toggleState(item.state) }), {
-    invalidate: useReviewKeys(yid),
-    toast: false,
-  });
+  const edit = useEdit();
+  const toggle = useStateToggle(yid);
   const rejected = item.state === "rejected";
   const saveName = useBlurSave((v) => edit(item.id, { name: v }));
   const saveRole = useBlurSave((v) => edit(item.id, { role: v }));
@@ -495,7 +563,7 @@ function NamedItem({ item, url, yid }: { item: Suggestion; url: string; yid: str
       <input className={`${small} min-w-32 flex-1 text-sm ${rejected ? "line-through" : ""}`} defaultValue={String(item.payload.name ?? "")} onBlur={saveName} />
       {item.kind === "new_person" && <input className={`${small} w-36 text-sm`} placeholder="papel" defaultValue={String(item.payload.role ?? "")} onBlur={saveRole} />}
       {item.timestamp_s !== null && <SeekLink seconds={item.timestamp_s} url={url} title={item.quote ?? undefined} />}
-      <button className={`text-xs font-medium ${rejected ? "text-brass-600 hover:underline" : "text-red-700 hover:underline"}`} onClick={() => toggle.run()}>
+      <button className={`text-xs font-medium ${rejected ? "text-brass-600 hover:underline" : "text-red-700 hover:underline"}`} onClick={() => toggle.suggestion(item.id, toggleState(item.state))}>
         {rejected ? "Restaurar" : "Rejeitar"}
       </button>
     </div>

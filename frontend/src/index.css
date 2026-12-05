@@ -19,6 +19,13 @@
   h3 {
     @apply font-display tracking-tight;
   }
+  /* o Tailwind 4 deixou o cursor padrão nos botões; tudo o que é clicável mostra a mãozinha */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  summary,
+  select:not(:disabled) {
+    cursor: pointer;
+  }
 }
 
 @utility container-page {
